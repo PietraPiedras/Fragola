@@ -26,6 +26,15 @@ function cart(){
 function display(view){for(const id of ["shop","receipt","tablet"])el(id).hidden=id!==view;el("status").textContent=""}
 el("mode").onchange=()=>{const d=el("mode").value==="Delivery";el("addressLabel").hidden=!d;el("address").required=d};
 el("size").onchange=choices;
+for(const stepper of document.querySelectorAll(".stepper")){
+ const input=stepper.querySelector("input");
+ for(const button of stepper.querySelectorAll("button")){
+  button.onclick=()=>{
+   const current=Math.max(0,Math.floor(Number(input.value)||0));
+   input.value=Math.max(0,current+Number(button.dataset.step));
+  };
+ }
+}
 el("add").onclick=()=>{
  const flavors=[...el("choices").querySelectorAll(":checked")].map(c=>c.value);
  if(!flavors.length||items.length>=20){el("status").textContent="Elegí al menos un gusto. El máximo es de 20 potes.";return}
