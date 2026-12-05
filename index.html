@@ -41,7 +41,7 @@ th,td{padding:12px;border-bottom:1px solid #e8ebee;text-align:left}th{background
 .product .stock{font-size:22px}.product .estado{font-size:13px;margin-top:4px}
 .legend{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.legend span{padding:6px 12px;border-radius:20px;font-weight:bold;font-size:14px}
 .x{border:0;background:#fde4e4;color:#b52e2e;font-weight:bold;border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:16px}.x:hover{background:#f5b5b5}
-.notice{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.cartline{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .order{background:#fff;border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 2px 10px #0001;border-left:7px solid #d4a72c}
 .order.prep{border-left-color:#2f7de1}.order.ent{border-left-color:#22a06b;opacity:.75}.order.can{border-left-color:#999;opacity:.55}
 .posnet{background:#b52e2e;color:#fff;font-weight:bold;font-size:20px;text-align:center;padding:10px;border-radius:10px;margin:8px 0}
@@ -49,6 +49,13 @@ th,td{padding:12px;border-bottom:1px solid #e8ebee;text-align:left}th{background
 .chip.off{border-color:#b52e2e;background:#fde4e4;text-decoration:line-through}
 .fbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.fbar .btn{margin-top:0}.sgrid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;align-items:center}
 header{flex-wrap:wrap;gap:8px;border-bottom:4px solid #c9a227}nav button.active{box-shadow:inset 0 -3px 0 #c9a227}
+.prods{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.prod{border:2px solid #e6dcc3;background:#fffaf0;border-radius:16px;min-height:100px;padding:10px;cursor:pointer;font-size:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.prod:active{background:#fde8ee;border-color:#d63f6a}.prod .e{font-size:30px}
+.pay{flex:1 1 110px;border:2px solid #ccd3da;background:#fff;border-radius:12px;padding:14px 8px;font-weight:bold;font-size:16px;cursor:pointer}.pay.on{border-color:#d63f6a;background:#fde8ee}
+.tk{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #e8ebee}
+.tk .q{display:flex;align-items:center;gap:10px}.tk .q button{width:38px;height:38px;border-radius:50%;border:2px solid #33383e;background:#fff;font-size:20px;font-weight:bold;cursor:pointer}
+.tot{font-size:30px;font-weight:bold;text-align:right;margin:10px 0}
 </style>
 </head>
 <body>
@@ -78,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 14 (marca)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 15 (Venta salón)</div>
   </div>
 </div>
 
@@ -89,6 +96,7 @@ window.addEventListener("unhandledrejection",function(ev){
 
 <nav>
 <button class="active" onclick="show('inicio',this)">Inicio</button>
+<button onclick="show('venta',this)">🛒 Venta salón</button>
 <button onclick="show('pedidos',this)">🛎️ Pedidos <span id="pendBadge"></span></button>
 <button onclick="show('entrada',this)">🟢 Entrada</button>
 <button onclick="show('salida',this)">🔴 Salida</button>
@@ -152,6 +160,23 @@ window.addEventListener("unhandledrejection",function(ev){
 <button class="btn danger" onclick="confirmExit()">Confirmar salida</button>
 <button class="btn secondary" onclick="clearExit()">Cancelar</button>
 </div>
+</section>
+
+<section id="venta" class="view">
+<h2>🛒 Venta de salón</h2>
+<div id="salonNotice"></div>
+<div class="prods" id="prodGrid"></div>
+<div class="form" style="max-width:none;margin-top:14px">
+<h3 style="margin-top:0">Ticket</h3><div id="ticketList"></div>
+<div class="tot" id="ticketTotal">$0</div>
+<div class="fbar" id="payBtns"></div>
+<button class="btn" id="cobrarBtn" type="button" onclick="cobrar()">Cobrar</button>
+<button class="btn secondary" type="button" onclick="clearTicket()">Vaciar</button>
+</div>
+<h3>Ventas de hoy</h3>
+<div class="cards" id="salonCards"></div><br>
+<table><thead><tr><th>Hora</th><th>Detalle</th><th>Pago</th><th>Total</th><th></th></tr></thead><tbody id="salonTable"></tbody></table>
+<div id="salonAjustes" style="display:none"><h3>⚙️ Precios de salón (solo Familia)</h3><div class="form" id="salonForm"></div></div>
 </section>
 
 <section id="pedidos" class="view">
@@ -329,7 +354,7 @@ function scanExit(e){
 }
 function renderCarts(){
  const render=(cart,id,kind)=>document.getElementById(id).innerHTML=Object.entries(cart).map(([k,n],i)=>{
-  const [f,s]=k.split("|");return `<div class="notice"><span>${esc(f)} — ${s} L × <b>${n}</b></span><button class="x" title="Quitar" onclick="removeLine('${kind}',${i})">✕</button></div>`;
+  const [f,s]=k.split("|");return `<div class="notice cartline"><span>${esc(f)} — ${s} L × <b>${n}</b></span><button class="x" title="Quitar" onclick="removeLine('${kind}',${i})">✕</button></div>`;
  }).join("") || '<p class="muted">Todavía no hay latas escaneadas.</p>';
  render(inCart,"inList","in");render(outCart,"outList","out");
 }
@@ -493,7 +518,7 @@ function closeCam(){
  document.getElementById("camOverlay").style.display="none";
 }
 
-const SIZES=[["250","¼ kg",7000,2],["500","½ kg",13000,3],["750","¾ kg",19000,3],["1000","1 kg",25000,4]];
+const SIZES=[["250","¼ kg",11000,2],["500","½ kg",21000,3],["750","¾ kg",30000,3],["1000","1 kg",39000,4]];
 const EXTRAS=[["cucuruchos","Cucuruchos"],["vasitos","Vasitos"],["tacitas","Tacitas plásticas"]];
 let ordFilter="Pendiente", cfgPrecios=null, pausados=[], extraUnsubs=[];
 const fmt=n=>"$"+Number(n||0).toLocaleString("es-AR");
@@ -548,6 +573,57 @@ async function setStatus(id,status){
 async function togglePausa(i){
  const f=flavors[i], n=pausados.includes(f)?pausados.filter(x=>x!==f):[...pausados,f];
  try{await setDoc(doc(firestore,"config","gustos"),{pausados:n})}catch(e){console.error(e);alert("No se pudo cambiar la disponibilidad.")}
+}
+// Precios de salón: solo ¼ kg, cucurucho y vasito chico son reales; el resto es de EJEMPLO hasta que la Familia los guarde
+const CAT=[["p250","Pote ¼ kg","🍨",11000],["p500","Pote ½ kg","🍨",21000],["p750","Pote ¾ kg","🍨",30000],["p1000","Pote 1 kg","🍨",39000],["cucurucho","Cucurucho","🍦",8000],["vchico","Vasito chico","🥤",5000],["vmediano","Vasito mediano","🥤",7000],["tacita","Tacita plástica","🥣",6000]];
+let ticket={}, salePay="", cfgSalon=null, salving=false;
+const priceOf=k=>Number(cfgSalon?.precios?.[k]??CAT.find(c=>c[0]===k)[3]);
+const hoyBA=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
+const horaBA=ts=>ts?.toDate?ts.toDate().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Argentina/Buenos_Aires"}):"-";
+function addItem(k){ticket[k]=(ticket[k]||0)+1;renderSalon()}
+function chgItem(k,d){ticket[k]=(ticket[k]||0)+d;if(ticket[k]<=0)delete ticket[k];renderSalon()}
+function clearTicket(){ticket={};salePay="";renderSalon()}
+function setPay(p){salePay=p;renderSalon()}
+async function cobrar(){
+ if(salving) return;
+ if(!Object.keys(ticket).length){alert("Tocá los productos para armar la venta.");return}
+ if(!salePay){alert("Elegí la forma de pago.");return}
+ const items=Object.entries(ticket).map(([k,n])=>({k,label:CAT.find(c=>c[0]===k)[1],qty:n,price:priceOf(k)}));
+ const total=items.reduce((a,i)=>a+i.qty*i.price,0);
+ salving=true;
+ try{
+  await addDoc(collection(firestore,"sales"),{day:hoyBA(),createdAt:serverTimestamp(),status:"Registrada",items,total,payment:salePay,by:currentUser.email,source:"salon"});
+  ticket={};salePay="";
+ }catch(e){console.error(e);alert("No se pudo registrar la venta. Revisá la conexión y las reglas de Firestore.")}
+ salving=false; renderSalon();
+}
+async function voidSale(id){
+ if(currentRole!=="admin"){alert("Solo la Familia puede anular ventas.");return}
+ const reason=prompt("Motivo de la anulación (obligatorio):"); if(!reason||!reason.trim()) return;
+ try{await updateDoc(doc(firestore,"sales",id),{status:"Anulada",voidedBy:currentUser.email,voidedAt:serverTimestamp(),voidReason:reason.trim()})}
+ catch(e){console.error(e);alert("No se pudo anular la venta.")}
+}
+async function saveSalon(){
+ if(currentRole!=="admin") return;
+ const precios={}; CAT.forEach(([k])=>{precios[k]=Number(document.getElementById("sl"+k).value)||0});
+ try{await setDoc(doc(firestore,"config","salon"),{precios,updatedBy:currentUser.email,updatedAt:serverTimestamp()});alert("Precios de salón guardados.")}
+ catch(e){console.error(e);alert("No se pudieron guardar los precios.")}
+}
+function renderSalon(){
+ const g=document.getElementById("prodGrid"); if(!g) return;
+ g.innerHTML=CAT.map(([k,l,e])=>`<button class="prod" type="button" onclick="addItem('${k}')"><span class="e">${e}</span><b>${l}</b><span>${fmt(priceOf(k))}</span></button>`).join("");
+ const ent=Object.entries(ticket);
+ document.getElementById("ticketList").innerHTML=ent.map(([k,n])=>`<div class="tk"><span>${esc(CAT.find(c=>c[0]===k)[1])}<br><small class="muted">${fmt(priceOf(k))} c/u</small></span><div class="q"><button type="button" onclick="chgItem('${k}',-1)">−</button><b>${n}</b><button type="button" onclick="chgItem('${k}',1)">+</button></div><b>${fmt(n*priceOf(k))}</b></div>`).join("")||'<p class="muted">Tocá un producto para empezar la venta.</p>';
+ document.getElementById("ticketTotal").textContent=fmt(ent.reduce((a,[k,n])=>a+n*priceOf(k),0));
+ document.getElementById("payBtns").innerHTML=[["efectivo","💵 Efectivo"],["tarjeta","💳 Tarjeta"],["transferencia","🏦 Transferencia"]].map(([v,l])=>`<button class="pay ${salePay===v?"on":""}" type="button" onclick="setPay('${v}')">${l}</button>`).join("");
+ document.getElementById("salonNotice").innerHTML=cfgSalon?"":'<div class="notice">Solo el ¼ kg, el cucurucho y el vasito chico tienen precio real. <b>Los demás son de ejemplo</b> hasta que la Familia guarde los precios abajo.</div>';
+ const hoy=(db.sales||[]).filter(s=>s.day===hoyBA()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
+ const ok=hoy.filter(s=>s.status!=="Anulada"), by=p=>ok.filter(s=>s.payment===p), sum=a=>a.reduce((x,s)=>x+Number(s.total||0),0);
+ document.getElementById("salonCards").innerHTML=[["Ventas",ok.length,""],["Total vendido",fmt(sum(ok)),""],["💵 Efectivo",fmt(sum(by("efectivo"))),""],["💳 Tarjeta",fmt(sum(by("tarjeta"))),by("tarjeta").length+" operaciones"],["🏦 Transferencia",fmt(sum(by("transferencia"))),""]].map(([l,v,n])=>`<div class="card"><div class="muted">${l}</div><div class="big">${v}</div><small class="muted">${n}</small></div>`).join("");
+ document.getElementById("salonTable").innerHTML=hoy.map(s=>`<tr class="${s.status==="Anulada"?"void":""}"><td>${horaBA(s.createdAt)}</td><td>${(s.items||[]).map(i=>i.qty+"× "+esc(i.label)).join(", ")}</td><td>${esc(s.payment)}</td><td>${fmt(s.total)}</td><td>${s.status==="Anulada"?"Anulada: "+esc(s.voidReason):(currentRole==="admin"?`<button class="x" title="Anular venta" onclick="voidSale('${s.id}')">✕</button>`:"")}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Todavía no hay ventas hoy.</td></tr>';
+ const adm=currentRole==="admin"; document.getElementById("salonAjustes").style.display=adm?"block":"none";
+ const f=document.getElementById("salonForm");
+ if(adm&&f&&!f.firstChild) f.innerHTML='<div class="sgrid"><b>Producto</b><b>Precio $</b><span></span>'+CAT.map(([k,l])=>`<span>${l}</span><input id="sl${k}" type="number" min="0" value="${priceOf(k)}"><span></span>`).join("")+'</div><button class="btn" type="button" onclick="saveSalon()">Guardar precios de salón</button>';
 }
 const NIVEL_ALTO=25, NIVEL_BAJO=5;
 let soloPocos=false;
@@ -642,6 +718,7 @@ function renderAll(){
    return {cl,html:`<div class="product ${cl}"><div class="emoji">🍦</div><b>${esc(f)}</b><div>${sz} L</div><div class="stock">${n} latas</div><div class="estado">${ic} ${tx}</div></div>`};
  })).filter(x=>!soloPocos||x.cl==="rojo"||x.cl==="gris").map(x=>x.html).join("")||'<p class="muted">No hay productos acabándose ni sin stock. ¡Todo bien!</p>';
  document.getElementById("userTable").innerHTML=(db.users||[]).map(u=>`<tr><td>${esc(u.email||u.id)}</td><td>${u.role==="admin"?"👑 Familia":"👷 Empleado"}</td></tr>`).join("");
+ renderSalon();
  renderOrders();
  document.getElementById("roleNotice").innerHTML=roleProblem?`<div class="notice error">⚠ ${esc(roleProblem)}</div>`:"";
  renderCarts();
@@ -680,6 +757,8 @@ function startDataListeners(){
   extraUnsubs.push(onSnapshot(collection(firestore,"orders"),(snap)=>{db.orders=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","precios"),(s)=>{cfgPrecios=s.exists()?s.data():null;const f=document.getElementById("setForm");if(f)f.innerHTML="";renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","gustos"),(s)=>{pausados=s.exists()?(s.data().pausados||[]):[];renderAll();},(e)=>console.error(e)));
+  extraUnsubs.push(onSnapshot(collection(firestore,"sales"),(snap)=>{db.sales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+  extraUnsubs.push(onSnapshot(doc(firestore,"config","salon"),(s)=>{cfgSalon=s.exists()?s.data():null;const f=document.getElementById("salonForm");if(f)f.innerHTML="";renderAll();},(e)=>console.error(e)));
 }
 
 onAuthStateChanged(auth, async (user)=>{
@@ -695,7 +774,7 @@ onAuthStateChanged(auth, async (user)=>{
     if(stopClientsListener) stopClientsListener();
     stopMovesListener=null; stopClientsListener=null;
     if(stopUsersListener) stopUsersListener(); stopUsersListener=null;
-    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[];
+    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[];
     applyRoleUI();
     renderAll();
   }
@@ -722,6 +801,13 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.addItem = addItem;
+window.chgItem = chgItem;
+window.clearTicket = clearTicket;
+window.setPay = setPay;
+window.cobrar = cobrar;
+window.voidSale = voidSale;
+window.saveSalon = saveSalon;
 window.setOrdFilter = setOrdFilter;
 window.setStatus = setStatus;
 window.togglePausa = togglePausa;
