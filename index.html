@@ -85,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 16 (Cierre del día)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 17 (Salida al mostrador)</div>
   </div>
 </div>
 
@@ -116,6 +116,7 @@ window.addEventListener("unhandledrejection",function(ev){
   </div>
   <div class="cards">
     <div class="card"><div class="muted">Latas en cámara</div><div class="big" id="totalStock">0</div></div>
+    <div class="card"><div class="muted">Tachos al mostrador hoy</div><div class="big" id="mostHoy">0</div></div>
     <div class="card"><div class="muted">Pedidos pendientes</div><div class="big" id="pendCard">0</div></div>
     <div class="card"><div class="muted">Latas de 4 L</div><div class="big" id="stock4">0</div></div>
     <div class="card"><div class="muted">Latas de 7 L</div><div class="big" id="stock7">0</div></div>
@@ -147,12 +148,17 @@ window.addEventListener("unhandledrejection",function(ev){
 <section id="salida" class="view">
 <h2>🔴 Salida de cámara</h2>
 <div class="form">
-<label>Cliente</label>
+<label>¿A dónde van las latas?</label>
+<div class="fbar" id="destBtns"></div>
+<div id="cliBox">
+<label>Cliente / restaurante</label>
 <select id="outClient"></select>
 <label>Repartidor (opcional)</label><input id="outDriver" placeholder="Ej.: Pedro">
+</div>
+<div id="mostBox" class="notice" style="display:none">🏪 Reposición del mostrador: las latas salen de la cámara y no se cobran. No hace falta elegir cliente.</div>
 <div class="scanbox">
 <b>Escanear latas del pedido</b>
-<p class="muted">Primero seleccioná el cliente y después escaneá.</p>
+<p class="muted">Elegí el destino (y el cliente, si corresponde) y después escaneá.</p>
 <input id="outScan" placeholder="Código, ej. CHOC4" onkeydown="scanExit(event)">
 <button class="btn" type="button" onclick="openCam('out')">📷 Abrir cámara</button>
 </div>
@@ -386,16 +392,17 @@ async function confirmEntry(){
 }
 
 async function confirmExit(){
- const client=document.getElementById("outClient").value;
- if(!client){alert("Seleccioná un cliente.");return}
+ const mostr=outDest==="mostrador";
+ const client=mostr?"":document.getElementById("outClient").value;
+ if(!mostr&&!client){alert("Seleccioná un cliente.");return}
  if(Object.keys(outCart).length===0){alert("Primero escaneá al menos una lata.");return}
  const driver=document.getElementById("outDriver").value.trim();
  try {
   for(const [k,n] of Object.entries(outCart)){
    const [f,s]=k.split("|");
-   await addDoc(collection(firestore,"moves"),{date:new Date().toLocaleString("es-AR"),createdAt:serverTimestamp(),type:"SALIDA",flavor:f,size:s,qty:n,operator:(currentUser?.email||"Sin identificar"),client,driver});
+   await addDoc(collection(firestore,"moves"),{date:new Date().toLocaleString("es-AR"),createdAt:serverTimestamp(),type:"SALIDA",flavor:f,size:s,qty:n,operator:(currentUser?.email||"Sin identificar"),client,driver:mostr?"":driver,dest:mostr?"mostrador":"cliente"});
   }
-  outCart={};document.getElementById("outDriver").value="";renderCarts();alert("Salida registrada correctamente.");
+  outCart={};document.getElementById("outDriver").value="";renderCarts();alert(mostr?"Reposición del mostrador registrada.":"Salida registrada correctamente.");
  } catch(e) { console.error(e); alert("No se pudo guardar la salida en Firebase. Revisá la conexión y las reglas de Firestore."); }
 }
 function clearEntry(){inCart={};renderCarts()}
@@ -586,6 +593,14 @@ async function togglePausa(i){
 }
 // Precios de salón: solo ¼ kg, cucurucho y vasito chico son reales; el resto es de EJEMPLO hasta que la Familia los guarde
 const CAT=[["p250","Pote ¼ kg","🍨",11000],["p500","Pote ½ kg","🍨",21000],["p750","Pote ¾ kg","🍨",30000],["p1000","Pote 1 kg","🍨",39000],["cucurucho","Cucurucho","🍦",8000],["vchico","Vasito chico","🥤",5000],["vmediano","Vasito mediano","🥤",7000],["tacita","Tacita plástica","🥣",6000]];
+let outDest="cliente";
+function setDest(d){outDest=d;renderDest()}
+function renderDest(){
+ const b=document.getElementById("destBtns"); if(!b) return;
+ b.innerHTML=[["cliente","🍽️ Restaurante / cliente"],["mostrador","🏪 Mostrador (reposición)"]].map(([v,l])=>`<button class="pay ${outDest===v?"on":""}" type="button" onclick="setDest('${v}')">${l}</button>`).join("");
+ document.getElementById("cliBox").style.display=outDest==="cliente"?"block":"none";
+ document.getElementById("mostBox").style.display=outDest==="mostrador"?"flex":"none";
+}
 let ticket={}, salePay="", saleChan="mostrador", cfgSalon=null, salving=false;
 const priceOf=k=>Number(cfgSalon?.precios?.[k]??CAT.find(c=>c[0]===k)[3]);
 const hoyBA=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
@@ -764,7 +779,7 @@ function renderAll(){
  const sorted=db.moves.slice().sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
  document.getElementById("historyTable").innerHTML=sorted.map(m=>{
   const est=m.voided?`Anulado por ${esc(m.voidedBy)}${m.voidReason?": "+esc(m.voidReason):""}`:(admin?`<button class="x" title="Anular movimiento" onclick="voidMove('${m.id}')">✕</button>`:"OK");
-  return `<tr class="${m.voided?"void":""}"><td>${esc(m.date)||"-"}</td><td>${esc(m.type)}</td><td>${esc(m.flavor)} ${esc(m.size)} L</td><td>${esc(m.qty)}</td><td>${esc(m.operator)}</td><td>${esc(m.client)||"-"}</td><td>${esc(m.driver)||"-"}</td><td>${est}</td></tr>`;
+  return `<tr class="${m.voided?"void":""}"><td>${esc(m.date)||"-"}</td><td>${esc(m.type)}</td><td>${esc(m.flavor)} ${esc(m.size)} L</td><td>${esc(m.qty)}</td><td>${esc(m.operator)}</td><td>${m.dest==="mostrador"?"🏪 Mostrador (reposición)":(esc(m.client)||"-")}</td><td>${esc(m.driver)||"-"}</td><td>${est}</td></tr>`;
  }).join("");
  document.getElementById("lastMoves").innerHTML=sorted.filter(m=>!m.voided).slice(0,5).map(m=>`<tr><td>${esc(m.date)||"-"}</td><td>${esc(m.type)}</td><td>${esc(m.flavor)} ${esc(m.size)} L</td><td>${esc(m.qty)}</td><td>${esc(m.operator)}</td></tr>`).join("");
  document.getElementById("stockGrid").innerHTML=flavors.flatMap(f=>["4","7"].map(sz=>{
@@ -772,6 +787,9 @@ function renderAll(){
    return {cl,html:`<div class="product ${cl}"><div class="emoji">🍦</div><b>${esc(f)}</b><div>${sz} L</div><div class="stock">${n} latas</div><div class="estado">${ic} ${tx}</div></div>`};
  })).filter(x=>!soloPocos||x.cl==="rojo"||x.cl==="gris").map(x=>x.html).join("")||'<p class="muted">No hay productos acabándose ni sin stock. ¡Todo bien!</p>';
  document.getElementById("userTable").innerHTML=(db.users||[]).map(u=>`<tr><td>${esc(u.email||u.id)}</td><td>${u.role==="admin"?"👑 Familia":"👷 Empleado"}</td></tr>`).join("");
+ renderDest();
+ const mh=(db.moves||[]).filter(m=>m.dest==="mostrador"&&!m.voided&&m.createdAt?.toDate&&new Intl.DateTimeFormat("en-CA",{timeZone:BA}).format(m.createdAt.toDate())===hoyBA()).reduce((a,m)=>a+Number(m.qty||0),0);
+ document.getElementById("mostHoy").textContent=mh;
  renderSalon();
  renderCierre();
  renderOrders();
@@ -857,6 +875,7 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.setDest = setDest;
 window.setCierreDia = setCierreDia;
 window.renderCierre = renderCierre;
 window.saveCierre = saveCierre;
