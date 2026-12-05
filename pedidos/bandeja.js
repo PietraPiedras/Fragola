@@ -1,6 +1,3 @@
-function extraLines(extras={}){
- return Object.entries(extras).filter(([,qty])=>qty>0).map(([name,qty])=>name+" × "+qty);
-}
 function showOrders(root, rows, update){
  root.replaceChildren();
  const money=n=>n.toLocaleString("es-AR",{style:"currency",currency:"ARS",maximumFractionDigits:0});

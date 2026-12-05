@@ -23,7 +23,7 @@ function cart(){
  items.forEach((i,k)=>{const p=document.createElement("p"),b=document.createElement("button");b.textContent="Quitar";b.onclick=()=>{items.splice(k,1);requestId=null;cart()};p.append(i.size+" · "+i.flavors.join(", ")+" · "+money(i.price)+" ",b);root.append(p)});
  root.append(items.length?"Total de potes · "+money(items.reduce((n,i)=>n+i.price,0)):"Todavía no agregaste potes.");el("send").disabled=!items.length;
 }
-function display(view){for(const id of ["shop","receipt","tablet"])el(id).hidden=id!==view;el("status").textContent=""}
+function display(view){for(const id of ["shop","receipt"])el(id).hidden=id!==view;el("status").textContent=""}
 el("mode").onchange=()=>{const d=el("mode").value==="Delivery";el("addressLabel").hidden=!d;el("address").required=d};
 el("size").onchange=choices;
 for(const stepper of document.querySelectorAll(".stepper")){
@@ -56,12 +56,10 @@ el("checkout").onsubmit=async e=>{
  }catch{el("status").textContent="No pudimos confirmar el pedido. Revisá la conexión y reintentá.";el("send").disabled=false}
 };
 el("again").onclick=()=>display("shop");
-function previewTablet(){display("tablet");showOrders(el("rows"),demoRows(),(id,state)=>{saveRows(demoRows().map(o=>o.id===id?{...o,state}:o));previewTablet()})}
 async function init(){
  cart();el("add").disabled=true;
  try{menu=demo?sampleMenu:await api("menu");if(!menu.sizes.length||!menu.flavors.length)throw Error();
  menu.sizes.forEach(s=>el("size").add(new Option(s.label+" · "+money(s.price))));choices();el("add").disabled=false;
  }catch{el("status").textContent="La carta está cerrada por el momento."}
- if(demo){el("demoNav").hidden=false;el("customer").onclick=()=>display("shop");el("staff").onclick=previewTablet}
 }
 init();
