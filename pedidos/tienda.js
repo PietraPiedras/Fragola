@@ -35,11 +35,12 @@ el("checkout").onsubmit=async e=>{
  e.preventDefault();if(!items.length||el("send").disabled)return;el("send").disabled=true;
  try{
   requestId??=crypto.randomUUID();
-  const order={id:requestId,items,payment:el("payment").value,name:el("name").value.trim(),contact:el("contact").value.trim(),mode:el("mode").value,address:el("mode").value==="Delivery"?el("address").value.trim():""};
+  const extras=Object.fromEntries([...el("checkout").querySelectorAll("[type=number]")].map(input=>[input.name,Number(input.value)]).filter(([,qty])=>qty>0));
+  const order={id:requestId,items,extras,payment:el("payment").value,name:el("name").value.trim(),contact:el("contact").value.trim(),mode:el("mode").value,address:el("mode").value==="Delivery"?el("address").value.trim():""};
   let total=items.reduce((n,i)=>n+i.price,0);
   if(demo){const rows=demoRows();if(!rows.some(o=>o.id===requestId))saveRows([{...order,state:"Pendiente",total},...rows])}
   else total=(await api("order",order)).total;
-  const msg="Pedido #"+requestId.slice(0,8)+" · "+order.name+" · "+order.mode+" · Pago con "+order.payment+" "+order.address+" · "+items.map(i=>i.size+" ("+i.flavors.join(", ")+")").join(" + ")+" · "+money(total);
+  const msg="Pedido #"+requestId.slice(0,8)+" · "+order.name+" · "+order.mode+" · Pago con "+order.payment+" "+order.address+" · "+items.map(i=>i.size+" ("+i.flavors.join(", ")+")").join(" + ")+extraLines(extras).map(line=>" · "+line).join("")+" · "+money(total);
   display("receipt");el("detail").textContent=msg;el("wa").hidden=!menu.phone;
   if(menu.phone)el("wa").href="https://wa.me/"+menu.phone+"?text="+encodeURIComponent(msg);
   items=[];requestId=null;el("checkout").reset();el("mode").onchange();cart();

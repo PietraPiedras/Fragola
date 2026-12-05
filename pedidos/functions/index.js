@@ -25,6 +25,8 @@ exports.fragolaPedidos=onRequest({cors:true,maxInstances:4},async(req,res)=>{
    check(["Retiro","Delivery"].includes(data.mode),"Elegí la entrega");
    check(data.mode!=="Delivery"||short(data.address,180),"Falta el domicilio");
    check(Array.isArray(data.items)&&data.items.length>0&&data.items.length<=20,"Revisá los potes");
+   const extras=data.extras??{};
+   check(typeof extras==="object"&&!Array.isArray(extras)&&Object.entries(extras).every(([name,qty])=>["Cucuruchos","Vasitos","Tacitas plásticas"].includes(name)&&Number.isSafeInteger(qty)&&qty>=0),"Revisá los extras");
    const ref=orders.doc(data.id);
    const receipt=await db.runTransaction(async tx=>{
     const prior=await tx.get(ref);
@@ -39,7 +41,7 @@ exports.fragolaPedidos=onRequest({cors:true,maxInstances:4},async(req,res)=>{
      return {size:size.label,price:size.price,flavors:item.flavors};
     });
     const total=items.reduce((sum,i)=>sum+i.price,0);
-    tx.create(ref,{items,total,payment:data.payment,name:data.name.trim(),contact:data.contact.trim(),mode:data.mode,address:data.mode==="Delivery"?data.address.trim():"",state:"Pendiente",createdAt:stamp()});
+    tx.create(ref,{items,total,extras,payment:data.payment,name:data.name.trim(),contact:data.contact.trim(),mode:data.mode,address:data.mode==="Delivery"?data.address.trim():"",state:"Pendiente",createdAt:stamp()});
     return {id:ref.id,total};
    });
    return res.json(receipt);
