@@ -11,7 +11,8 @@ function showOrders(root, rows, update){
  if(!rows.length)root.append("Todavía no hay pedidos.");
  for(const o of rows){
   const card=document.createElement("article");
-  for(const line of [o.name+" · "+o.state,o.mode+" · "+o.contact+(o.address?" · "+o.address:""),...o.items.map(i=>i.size+" · "+i.flavors.join(", ")),money(o.total)+" · #"+o.id.slice(0,8)]){
+  if(o.mode==="Delivery"&&o.payment==="Tarjeta"){const alert=document.createElement("strong");alert.textContent="Llevar POSNET";alert.style.cssText="display:inline-block;background:#ffdc86;color:#472c00;padding:6px 12px;border-radius:6px";card.append(alert)}
+  for(const line of [o.name+" · "+o.state,"Pago: "+(o.payment||"Sin especificar"),o.mode+" · "+o.contact+(o.address?" · "+o.address:""),...o.items.map(i=>i.size+" · "+i.flavors.join(", ")),money(o.total)+" · #"+o.id.slice(0,8)]){
    const p=document.createElement("p");p.textContent=line;card.append(p);
   }
   const states=o.state==="Pendiente"?["En preparación","Cancelado"]:o.state==="En preparación"?["Entregado","Cancelado"]:[];

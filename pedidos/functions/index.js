@@ -20,6 +20,7 @@ exports.fragolaPedidos=onRequest({cors:true,maxInstances:4},async(req,res)=>{
   }
   if(action==="order"){
    check(/^[a-f0-9-]{36}$/.test(data.id),"Pedido inválido");
+   check(["Tarjeta","Efectivo","Transferencia"].includes(data.payment),"Elegí la forma de pago");
    check(short(data.name,80)&&short(data.contact,30),"Revisá nombre y teléfono");
    check(["Retiro","Delivery"].includes(data.mode),"Elegí la entrega");
    check(data.mode!=="Delivery"||short(data.address,180),"Falta el domicilio");
@@ -38,7 +39,7 @@ exports.fragolaPedidos=onRequest({cors:true,maxInstances:4},async(req,res)=>{
      return {size:size.label,price:size.price,flavors:item.flavors};
     });
     const total=items.reduce((sum,i)=>sum+i.price,0);
-    tx.create(ref,{items,total,name:data.name.trim(),contact:data.contact.trim(),mode:data.mode,address:data.mode==="Delivery"?data.address.trim():"",state:"Pendiente",createdAt:stamp()});
+    tx.create(ref,{items,total,payment:data.payment,name:data.name.trim(),contact:data.contact.trim(),mode:data.mode,address:data.mode==="Delivery"?data.address.trim():"",state:"Pendiente",createdAt:stamp()});
     return {id:ref.id,total};
    });
    return res.json(receipt);
