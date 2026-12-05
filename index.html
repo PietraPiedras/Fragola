@@ -85,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 18 (Restaurantes)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 19 (Insumos y costos)</div>
   </div>
 </div>
 
@@ -106,6 +106,8 @@ window.addEventListener("unhandledrejection",function(ev){
 <button onclick="show('historial',this)">📋 Historial</button>
 <button onclick="show('equipo',this)" style="display:none">👤 Equipo</button>
 <button onclick="show('restaurantes',this)" style="display:none">🍽️ Restaurantes</button>
+<button onclick="show('insumos',this)">🧂 Insumos</button>
+<button onclick="show('costos',this)" style="display:none">💲 Costos</button>
 </nav>
 
 <main>
@@ -253,6 +255,39 @@ window.addEventListener("unhandledrejection",function(ev){
 <table><thead><tr><th>Día</th><th>Restaurante</th><th>Latas</th><th>Importe</th><th></th></tr></thead><tbody id="entTable"></tbody></table>
 <h3>Últimos cobros</h3>
 <table><thead><tr><th>Día</th><th>Restaurante</th><th>Monto</th><th>Medio</th><th></th></tr></thead><tbody id="cobTable"></tbody></table>
+</section>
+
+<section id="insumos" class="view">
+<h2>🧂 Insumos</h2>
+<div class="form" style="max-width:none">
+<h3 style="margin-top:0">Anotar movimiento</h3>
+<label>Insumo</label><select id="imIng" onchange="updUnidad()"></select>
+<label>¿Qué pasó?</label><div class="fbar" id="imTipoBtns"></div>
+<label>Cantidad <span id="imUnidad" class="muted"></span></label><input id="imQty" type="number" min="0" step="any" inputmode="decimal">
+<label>Nota (opcional)</label><input id="imNota" placeholder="Ej.: llegó del proveedor">
+<button class="btn" type="button" onclick="registrarIns()">Registrar</button>
+</div>
+<h3>Stock de insumos</h3>
+<table><thead><tr><th>Insumo</th><th>Hay</th></tr></thead><tbody id="insTable"></tbody></table>
+<h3>Últimos movimientos</h3>
+<table><thead><tr><th>Día</th><th>Insumo</th><th>Qué</th><th>Cantidad</th><th>Quién</th><th></th></tr></thead><tbody id="imTable"></tbody></table>
+</section>
+
+<section id="costos" class="view">
+<h2>💲 Costos y recetas</h2>
+<div class="form" style="max-width:none"><h3 style="margin-top:0">Nuevo ingrediente</h3>
+<label>Nombre</label><input id="niName" placeholder="Ej.: Leche">
+<label>Unidad</label><select id="niUnit"><option value="kg">Kilos (kg)</option><option value="l">Litros (l)</option><option value="u">Unidades (u)</option></select>
+<label>Costo por unidad ($)</label><input id="niCost" type="number" min="0" step="any">
+<button class="btn" type="button" onclick="altaIng()">Agregar ingrediente</button></div>
+<h3>Ingredientes y costos</h3>
+<table><thead><tr><th>Ingrediente</th><th>Costo por unidad</th><th></th></tr></thead><tbody id="costTable"></tbody></table>
+<h3>Receta de un gusto</h3>
+<div class="form" style="max-width:none" id="recEditor"></div>
+<h3>Resumen por gusto</h3>
+<table><thead><tr><th>Gusto</th><th>Costo por kg</th><th>Pote ¼ kg: costo</th><th>Precio</th><th>Margen</th></tr></thead><tbody id="recTable"></tbody></table>
+<div class="form" style="max-width:none;margin-top:14px"><label>Kilos de helado por litro (para calcular el costo de las latas)</label>
+<input id="kgLitro" type="number" min="0" step="any"><p class="muted" id="kgLitroNota"></p><button class="btn" type="button" onclick="saveKgLitro()">Guardar</button></div>
 </section>
 
 <section id="historial" class="view">
@@ -450,7 +485,7 @@ function applyRoleUI(){
   document.getElementById("logoutBtn").style.display = currentUser ? "block" : "none";
   document.querySelectorAll("nav button").forEach(btn=>{
     const label=btn.textContent||"";
-    if(label.includes("Historial")||label.includes("Equipo")||label.includes("Restaurantes")) btn.style.display=admin?"":"none";
+    if(label.includes("Historial")||label.includes("Equipo")||label.includes("Restaurantes")||label.includes("Costos")) btn.style.display=admin?"":"none";
   });
   document.getElementById("loginOverlay").style.display=currentUser?"none":"flex";
 }
@@ -654,7 +689,7 @@ async function voidSale(id){
 async function saveSalon(){
  if(currentRole!=="admin") return;
  const precios={}; CAT.forEach(([k])=>{precios[k]=Number(document.getElementById("sl"+k).value)||0});
- try{await setDoc(doc(firestore,"config","salon"),{precios,precioLitro:Number(document.getElementById("slLitro").value)||0,updatedBy:currentUser.email,updatedAt:serverTimestamp()});alert("Precios de salón guardados.")}
+ try{await setDoc(doc(firestore,"config","salon"),{precios,precioLitro:Number(document.getElementById("slLitro").value)||0,updatedBy:currentUser.email,updatedAt:serverTimestamp()},{merge:true});alert("Precios de salón guardados.")}
  catch(e){console.error(e);alert("No se pudieron guardar los precios.")}
 }
 function renderSalon(){
@@ -673,6 +708,122 @@ function renderSalon(){
  const adm=currentRole==="admin"; document.getElementById("salonAjustes").style.display=adm?"block":"none";
  const f=document.getElementById("salonForm");
  if(adm&&f&&!f.firstChild) f.innerHTML='<div class="sgrid"><b>Producto</b><b>Precio $</b><span></span>'+CAT.map(([k,l])=>`<span>${l}</span><input id="sl${k}" type="number" min="0" value="${priceOf(k)}"><span></span>`).join("")+'</div><div class="sgrid"><span><b>Precio por litro de lata</b> (restaurantes)</span><input id="slLitro" type="number" min="0" value="'+litro()+'"><span></span></div><button class="btn" type="button" onclick="saveSalon()">Guardar precios de salón</button>';
+}
+const UN={kg:"kg",l:"litros",u:"unidades"}, UNS={kg:"kg",l:"l",u:"u"};
+const nq=n=>Number(n).toLocaleString("es-AR",{maximumFractionDigits:2});
+const POTES=[["p250",0.25,"¼ kg"],["p500",0.5,"½ kg"],["p750",0.75,"¾ kg"],["p1000",1,"1 kg"]];
+let imTipo="ENTRADA", recDraft={idx:0,yieldKg:"",lines:[{ing:"",qty:""}]}, costSig="", recSig="";
+const ingName=id=>(db.ingr||[]).find(i=>i.id===id);
+function insStock(){
+ const st={}; (db.ingr||[]).forEach(i=>st[i.id]=0);
+ (db.imoves||[]).filter(m=>!m.voided).sort((a,b)=>(a.createdAt?.toMillis?.()||9e15)-(b.createdAt?.toMillis?.()||9e15)).forEach(m=>{
+  if(!(m.ing in st)) return; const q=Number(m.qty)||0;
+  if(m.type==="ENTRADA") st[m.ing]+=q; else if(m.type==="USO") st[m.ing]-=q; else if(m.type==="CONTEO") st[m.ing]=q;
+ });
+ return st;
+}
+function updUnidad(){const i=ingName(document.getElementById("imIng").value);document.getElementById("imUnidad").textContent=i?"("+UN[i.unit]+")":""}
+function setTipo(t){imTipo=t;renderIns()}
+function renderIns(){
+ const t=document.getElementById("insTable"); if(!t) return;
+ const ing=db.ingr||[], st=insStock(), sel=document.getElementById("imIng"), prev=sel.value;
+ sel.innerHTML='<option value="">Elegir...</option>'+ing.map(i=>`<option value="${i.id}">${esc(i.name)} (${UN[i.unit]})</option>`).join(""); sel.value=prev; updUnidad();
+ document.getElementById("imTipoBtns").innerHTML=[["ENTRADA","📦 Recibí"],["USO","🍳 Usé"],["CONTEO","🔢 Conteo"]].map(([v,l])=>`<button class="pay ${imTipo===v?"on":""}" type="button" onclick="setTipo('${v}')">${l}</button>`).join("");
+ t.innerHTML=ing.map(i=>`<tr><td>${esc(i.name)}</td><td><b>${nq(st[i.id]||0)}</b> ${UNS[i.unit]}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">La Familia todavía no cargó ingredientes.</td></tr>';
+ const lbl={ENTRADA:"📦 Recibido",USO:"🍳 Usado",CONTEO:"🔢 Conteo"};
+ document.getElementById("imTable").innerHTML=(db.imoves||[]).slice().sort((a,b)=>(b.createdAt?.toMillis?.()||9e15)-(a.createdAt?.toMillis?.()||9e15)).slice(0,20).map(m=>{
+  const u=UNS[m.unit]||"", extra=m.type==="CONTEO"&&m.expected!=null?` <small class="muted">(esperado ${nq(m.expected)}, diferencia ${nq(m.qty-m.expected)})</small>`:"";
+  const acc=m.voided?"Anulado":(currentRole==="admin"?`<button class="x" title="Anular" onclick="voidIns('${m.id}')">✕</button>`:"");
+  return `<tr class="${m.voided?"void":""}"><td>${esc(m.day)}</td><td>${esc(m.ingName)}</td><td>${lbl[m.type]||""}</td><td>${nq(m.qty)} ${u}${extra}</td><td>${esc(m.by)}</td><td>${acc}</td></tr>`;
+ }).join("")||'<tr><td colspan="6" class="muted">Sin movimientos.</td></tr>';
+}
+async function registrarIns(){
+ const id=document.getElementById("imIng").value, i=ingName(id), qty=Number(document.getElementById("imQty").value);
+ if(!i||!(qty>=0)||document.getElementById("imQty").value===""){alert("Elegí el insumo y escribí la cantidad.");return}
+ if(imTipo!=="CONTEO"&&!(qty>0)){alert("La cantidad tiene que ser mayor a cero.");return}
+ const d={ing:id,ingName:i.name,unit:i.unit,type:imTipo,qty,note:document.getElementById("imNota").value.trim(),day:hoyBA(),by:currentUser.email,createdAt:serverTimestamp()};
+ if(imTipo==="CONTEO") d.expected=insStock()[id]||0;
+ try{await addDoc(collection(firestore,"imoves"),d);document.getElementById("imQty").value="";document.getElementById("imNota").value=""}
+ catch(e){console.error(e);alert("No se pudo guardar el movimiento.")}
+}
+async function voidIns(id){
+ if(currentRole!=="admin") return;
+ const r=prompt("Motivo de la anulación (obligatorio):"); if(!r||!r.trim()) return;
+ try{await updateDoc(doc(firestore,"imoves",id),{voided:true,voidedBy:currentUser.email,voidedAt:serverTimestamp(),voidReason:r.trim()})}catch(e){console.error(e);alert("No se pudo anular.")}
+}
+async function altaIng(){
+ if(currentRole!=="admin") return;
+ const name=document.getElementById("niName").value.trim(), unit=document.getElementById("niUnit").value, cost=Number(document.getElementById("niCost").value);
+ if(!name||!(cost>=0)||document.getElementById("niCost").value===""){alert("Escribí el nombre y el costo por unidad.");return}
+ try{
+  const r=await addDoc(collection(firestore,"ingredients"),{name,unit,createdBy:currentUser.email,createdAt:serverTimestamp()});
+  await setDoc(doc(firestore,"ingredientCosts",r.id),{cost,day:hoyBA(),updatedBy:currentUser.email});
+  document.getElementById("niName").value="";document.getElementById("niCost").value="";
+ }catch(e){console.error(e);alert("No se pudo agregar el ingrediente. Revisá las reglas de Firestore.")}
+}
+async function saveCost(id){
+ const v=document.getElementById("ci_"+id).value; if(v===""||!(Number(v)>=0)){alert("Escribí un costo válido.");return}
+ try{await setDoc(doc(firestore,"ingredientCosts",id),{cost:Number(v),day:hoyBA(),updatedBy:currentUser.email});alert("Costo actualizado.")}catch(e){console.error(e);alert("No se pudo guardar.")}
+}
+const kgL=()=>Number(cfgSalon?.kgPorLitro??0.6);
+async function saveKgLitro(){
+ const v=Number(document.getElementById("kgLitro").value); if(!(v>0)){alert("Escribí un número mayor a cero.");return}
+ try{await setDoc(doc(firestore,"config","salon"),{kgPorLitro:v},{merge:true});alert("Guardado.")}catch(e){console.error(e);alert("No se pudo guardar.")}
+}
+const recId=i=>"F"+String(i+1).padStart(2,"0");
+function recCalc(lines,y){
+ const tanda=(lines||[]).reduce((a,l)=>a+(Number(l.qty)||0)*(Number(db.icost?.[l.ing]?.cost)||0),0);
+ return {tanda,kg:Number(y)>0?tanda/Number(y):0};
+}
+function loadRec(i){
+ const r=(db.recipes||[]).find(x=>x.id===recId(i));
+ recDraft=r?{idx:i,yieldKg:r.yieldKg,lines:(r.lines||[]).map(l=>({ing:l.ing,qty:l.qty}))}:{idx:i,yieldKg:"",lines:[{ing:"",qty:""}]};
+ drawRec();
+}
+function recSet(k,v){recDraft[k]=v;updRecCost()}
+function recLine(i,k,v){recDraft.lines[i][k]=v;if(k==="ing")drawRec();else updRecCost()}
+function recAdd(){recDraft.lines.push({ing:"",qty:""});drawRec()}
+function recDel(i){recDraft.lines.splice(i,1);if(!recDraft.lines.length)recDraft.lines.push({ing:"",qty:""});drawRec()}
+function drawRec(){
+ const el=document.getElementById("recEditor"); if(!el) return;
+ const r=recDraft, opts=sel=>'<option value="">Elegir...</option>'+(db.ingr||[]).map(i=>`<option value="${i.id}" ${i.id===sel?"selected":""}>${esc(i.name)} (${UNS[i.unit]})</option>`).join("");
+ el.innerHTML=`<label>Gusto</label><select onchange="loadRec(Number(this.value))">${flavors.map((f,i)=>`<option value="${i}" ${i===r.idx?"selected":""}>${i+1}. ${esc(f)}</option>`).join("")}</select>
+ <label>Rinde (kilos de helado terminado de una tanda)</label><input type="number" step="any" min="0" value="${r.yieldKg}" oninput="recSet('yieldKg',this.value)">
+ <h4>Ingredientes de la tanda</h4>${r.lines.map((l,i)=>`<div class="mrow" style="margin-bottom:8px"><select onchange="recLine(${i},'ing',this.value)">${opts(l.ing)}</select><input type="number" step="any" min="0" value="${l.qty}" placeholder="cantidad" oninput="recLine(${i},'qty',this.value)"><span class="muted">${ingName(l.ing)?UN[ingName(l.ing).unit]:""}</span><button class="x" type="button" onclick="recDel(${i})">✕</button></div>`).join("")}
+ <button class="btn secondary" type="button" onclick="recAdd()">+ Agregar ingrediente</button><div id="recCost"></div>
+ <button class="btn" type="button" onclick="saveRec()">Guardar receta</button>`;
+ updRecCost();
+}
+function updRecCost(){
+ const el=document.getElementById("recCost"); if(!el) return;
+ const c=recCalc(recDraft.lines,recDraft.yieldKg);
+ if(!(c.tanda>0)||!(c.kg>0)){el.innerHTML='<p class="muted">Cargá los ingredientes, sus cantidades y cuántos kilos rinde la tanda para ver el costo.</p>';return}
+ const pt=POTES.map(([k,kg,l])=>{const co=c.kg*kg,pr=priceOf(k);return `<tr><td>Pote ${l}</td><td>${fmt(co)}</td><td>${fmt(pr)}</td><td>${Math.round((pr-co)/pr*100)}%</td></tr>`}).join("");
+ const lt=[4,7].map(L=>{const co=c.kg*kgL()*L,pr=lataPrecio(L);return `<tr><td>Lata ${L} L</td><td>${fmt(co)}</td><td>${fmt(pr)}</td><td>${Math.round((pr-co)/pr*100)}%</td></tr>`}).join("");
+ el.innerHTML=`<div class="notice" style="display:block">Costo de ingredientes de la tanda: <b>${fmt(c.tanda)}</b> · Costo por kg de helado: <b>${fmt(c.kg)}</b></div>
+ <table><thead><tr><th></th><th>Costo</th><th>Precio de venta</th><th>Margen</th></tr></thead><tbody>${pt}${lt}</tbody></table>`;
+}
+async function saveRec(){
+ if(currentRole!=="admin") return;
+ const r=recDraft, lines=r.lines.filter(l=>l.ing&&Number(l.qty)>0).map(l=>({ing:l.ing,qty:Number(l.qty)}));
+ if(!lines.length||!(Number(r.yieldKg)>0)){alert("Cargá al menos un ingrediente con cantidad y los kilos que rinde la tanda.");return}
+ try{await setDoc(doc(firestore,"recipes",recId(r.idx)),{flavor:flavors[r.idx],idx:r.idx,yieldKg:Number(r.yieldKg),lines,updatedBy:currentUser.email,updatedAt:serverTimestamp()});alert("Receta guardada.")}
+ catch(e){console.error(e);alert("No se pudo guardar la receta.")}
+}
+function renderCostos(){
+ const t=document.getElementById("costTable"); if(!t||currentRole!=="admin") return;
+ const ing=db.ingr||[], sig=JSON.stringify([ing.map(i=>[i.id,i.name,i.unit]),db.icost]);
+ if(sig!==costSig){costSig=sig;
+  t.innerHTML=ing.map(i=>`<tr><td>${esc(i.name)}</td><td><input id="ci_${i.id}" type="number" min="0" step="any" value="${db.icost?.[i.id]?.cost??""}" style="width:130px"> $ / ${UNS[i.unit]}<br><small class="muted">${db.icost?.[i.id]?.day?"actualizado "+esc(db.icost[i.id].day):""}</small></td><td><button class="btn secondary" style="margin:0;padding:6px 10px" type="button" onclick="saveCost('${i.id}')">Guardar</button></td></tr>`).join("")||'<tr><td colspan="3" class="muted">Agregá el primer ingrediente arriba.</td></tr>';
+  if(document.getElementById("recEditor").firstChild) drawRec();
+ }
+ if(!document.getElementById("recEditor").firstChild) loadRec(recDraft.idx);
+ const rs=(db.recipes||[]).slice().sort((a,b)=>a.id.localeCompare(b.id)), rsig=JSON.stringify([rs,db.icost,cfgSalon]);
+ if(rsig!==recSig){recSig=rsig;
+  document.getElementById("recTable").innerHTML=rs.map(r=>{const c=recCalc(r.lines,r.yieldKg),co=c.kg*0.25,pr=priceOf("p250");return `<tr><td>${esc(r.flavor)}</td><td>${fmt(c.kg)}</td><td>${fmt(co)}</td><td>${fmt(pr)}</td><td>${pr?Math.round((pr-co)/pr*100)+"%":"-"}</td></tr>`}).join("")||'<tr><td colspan="5" class="muted">Todavía no hay recetas guardadas.</td></tr>';
+  const k=document.getElementById("kgLitro"); if(k&&document.activeElement!==k) k.value=kgL();
+  document.getElementById("kgLitroNota").textContent=cfgSalon?.kgPorLitro?"":"Valor de ejemplo: medí cuántos kilos pesa un litro de helado y corregilo.";
+ }
 }
 const litro=()=>Number(cfgSalon?.precioLitro??8000);
 const lataPrecio=sz=>Number(sz)*litro();
@@ -862,6 +1013,8 @@ function renderAll(){
  document.getElementById("mostHoy").textContent=mh;
  renderSalon();
  renderRest();
+ renderIns();
+ renderCostos();
  renderCierre();
  renderOrders();
  document.getElementById("roleNotice").innerHTML=roleProblem?`<div class="notice error">⚠ ${esc(roleProblem)}</div>`:"";
@@ -904,6 +1057,12 @@ function startDataListeners(){
   extraUnsubs.push(onSnapshot(collection(firestore,"sales"),(snap)=>{db.sales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","salon"),(s)=>{cfgSalon=s.exists()?s.data():null;const f=document.getElementById("salonForm");if(f)f.innerHTML="";renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(collection(firestore,"closings"),(snap)=>{db.closings=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+  extraUnsubs.push(onSnapshot(collection(firestore,"ingredients"),(snap)=>{db.ingr=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));renderAll();},(e)=>console.error(e)));
+  extraUnsubs.push(onSnapshot(collection(firestore,"imoves"),(snap)=>{db.imoves=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+  if(currentRole==="admin"){
+    extraUnsubs.push(onSnapshot(collection(firestore,"ingredientCosts"),(snap)=>{const m={};snap.docs.forEach(d=>m[d.id]=d.data());db.icost=m;renderAll();},(e)=>console.error(e)));
+    extraUnsubs.push(onSnapshot(collection(firestore,"recipes"),(snap)=>{db.recipes=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+  }
   extraUnsubs.push(onSnapshot(collection(firestore,"rsales"),(snap)=>{db.rsales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
   if(currentRole==="admin") extraUnsubs.push(onSnapshot(collection(firestore,"payments"),(snap)=>{db.payments=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
 }
@@ -921,7 +1080,7 @@ onAuthStateChanged(auth, async (user)=>{
     if(stopClientsListener) stopClientsListener();
     stopMovesListener=null; stopClientsListener=null;
     if(stopUsersListener) stopUsersListener(); stopUsersListener=null;
-    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[]; db.rsales=[]; db.payments=[];
+    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[]; db.rsales=[]; db.payments=[]; db.ingr=[]; db.imoves=[]; db.icost={}; db.recipes=[];
     applyRoleUI();
     renderAll();
   }
@@ -948,6 +1107,19 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.updUnidad = updUnidad;
+window.setTipo = setTipo;
+window.registrarIns = registrarIns;
+window.voidIns = voidIns;
+window.altaIng = altaIng;
+window.saveCost = saveCost;
+window.saveKgLitro = saveKgLitro;
+window.loadRec = loadRec;
+window.recSet = recSet;
+window.recLine = recLine;
+window.recAdd = recAdd;
+window.recDel = recDel;
+window.saveRec = saveRec;
 window.registrarCobro = registrarCobro;
 window.cobrarSaldo = cobrarSaldo;
 window.voidRsale = voidRsale;
