@@ -85,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 15 (Venta salón)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 16 (Cierre del día)</div>
   </div>
 </div>
 
@@ -98,6 +98,7 @@ window.addEventListener("unhandledrejection",function(ev){
 <button class="active" onclick="show('inicio',this)">Inicio</button>
 <button onclick="show('venta',this)">🛒 Venta salón</button>
 <button onclick="show('pedidos',this)">🛎️ Pedidos <span id="pendBadge"></span></button>
+<button onclick="show('cierre',this)">🧾 Cierre</button>
 <button onclick="show('entrada',this)">🟢 Entrada</button>
 <button onclick="show('salida',this)">🔴 Salida</button>
 <button onclick="show('stock',this)">🧊 Cámara</button>
@@ -169,6 +170,7 @@ window.addEventListener("unhandledrejection",function(ev){
 <div class="form" style="max-width:none;margin-top:14px">
 <h3 style="margin-top:0">Ticket</h3><div id="ticketList"></div>
 <div class="tot" id="ticketTotal">$0</div>
+<div class="fbar" id="chanBtns"></div>
 <div class="fbar" id="payBtns"></div>
 <button class="btn" id="cobrarBtn" type="button" onclick="cobrar()">Cobrar</button>
 <button class="btn secondary" type="button" onclick="clearTicket()">Vaciar</button>
@@ -177,6 +179,14 @@ window.addEventListener("unhandledrejection",function(ev){
 <div class="cards" id="salonCards"></div><br>
 <table><thead><tr><th>Hora</th><th>Detalle</th><th>Pago</th><th>Total</th><th></th></tr></thead><tbody id="salonTable"></tbody></table>
 <div id="salonAjustes" style="display:none"><h3>⚙️ Precios de salón (solo Familia)</h3><div class="form" id="salonForm"></div></div>
+</section>
+
+<section id="cierre" class="view">
+<h2>🧾 Cierre del día</h2>
+<p class="muted">Si cerrás después de medianoche, elegí <b>Ayer</b>.</p>
+<div class="fbar"><button class="btn secondary" type="button" onclick="setCierreDia(0)">Hoy</button><button class="btn secondary" type="button" onclick="setCierreDia(-1)">Ayer</button><input type="date" id="cierreDia" onchange="renderCierre()" style="width:auto"></div>
+<div id="cierreBody"></div>
+<h3>Cierres guardados</h3><div id="cierreLista"></div>
 </section>
 
 <section id="pedidos" class="view">
@@ -576,7 +586,7 @@ async function togglePausa(i){
 }
 // Precios de salón: solo ¼ kg, cucurucho y vasito chico son reales; el resto es de EJEMPLO hasta que la Familia los guarde
 const CAT=[["p250","Pote ¼ kg","🍨",11000],["p500","Pote ½ kg","🍨",21000],["p750","Pote ¾ kg","🍨",30000],["p1000","Pote 1 kg","🍨",39000],["cucurucho","Cucurucho","🍦",8000],["vchico","Vasito chico","🥤",5000],["vmediano","Vasito mediano","🥤",7000],["tacita","Tacita plástica","🥣",6000]];
-let ticket={}, salePay="", cfgSalon=null, salving=false;
+let ticket={}, salePay="", saleChan="mostrador", cfgSalon=null, salving=false;
 const priceOf=k=>Number(cfgSalon?.precios?.[k]??CAT.find(c=>c[0]===k)[3]);
 const hoyBA=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date());
 const horaBA=ts=>ts?.toDate?ts.toDate().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Argentina/Buenos_Aires"}):"-";
@@ -584,6 +594,7 @@ function addItem(k){ticket[k]=(ticket[k]||0)+1;renderSalon()}
 function chgItem(k,d){ticket[k]=(ticket[k]||0)+d;if(ticket[k]<=0)delete ticket[k];renderSalon()}
 function clearTicket(){ticket={};salePay="";renderSalon()}
 function setPay(p){salePay=p;renderSalon()}
+function setChan(c){saleChan=c;renderSalon()}
 async function cobrar(){
  if(salving) return;
  if(!Object.keys(ticket).length){alert("Tocá los productos para armar la venta.");return}
@@ -592,7 +603,7 @@ async function cobrar(){
  const total=items.reduce((a,i)=>a+i.qty*i.price,0);
  salving=true;
  try{
-  await addDoc(collection(firestore,"sales"),{day:hoyBA(),createdAt:serverTimestamp(),status:"Registrada",items,total,payment:salePay,by:currentUser.email,source:"salon"});
+  await addDoc(collection(firestore,"sales"),{day:hoyBA(),createdAt:serverTimestamp(),status:"Registrada",items,total,payment:salePay,channel:saleChan,by:currentUser.email,source:"salon"});
   ticket={};salePay="";
  }catch(e){console.error(e);alert("No se pudo registrar la venta. Revisá la conexión y las reglas de Firestore.")}
  salving=false; renderSalon();
@@ -615,6 +626,7 @@ function renderSalon(){
  const ent=Object.entries(ticket);
  document.getElementById("ticketList").innerHTML=ent.map(([k,n])=>`<div class="tk"><span>${esc(CAT.find(c=>c[0]===k)[1])}<br><small class="muted">${fmt(priceOf(k))} c/u</small></span><div class="q"><button type="button" onclick="chgItem('${k}',-1)">−</button><b>${n}</b><button type="button" onclick="chgItem('${k}',1)">+</button></div><b>${fmt(n*priceOf(k))}</b></div>`).join("")||'<p class="muted">Tocá un producto para empezar la venta.</p>';
  document.getElementById("ticketTotal").textContent=fmt(ent.reduce((a,[k,n])=>a+n*priceOf(k),0));
+ document.getElementById("chanBtns").innerHTML=[["mostrador","🏪 Mostrador"],["delivery","🛵 Delivery"]].map(([v,l])=>`<button class="pay ${saleChan===v?"on":""}" type="button" onclick="setChan('${v}')">${l}</button>`).join("");
  document.getElementById("payBtns").innerHTML=[["efectivo","💵 Efectivo"],["tarjeta","💳 Tarjeta"],["transferencia","🏦 Transferencia"]].map(([v,l])=>`<button class="pay ${salePay===v?"on":""}" type="button" onclick="setPay('${v}')">${l}</button>`).join("");
  document.getElementById("salonNotice").innerHTML=cfgSalon?"":'<div class="notice">Solo el ¼ kg, el cucurucho y el vasito chico tienen precio real. <b>Los demás son de ejemplo</b> hasta que la Familia guarde los precios abajo.</div>';
  const hoy=(db.sales||[]).filter(s=>s.day===hoyBA()).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
@@ -624,6 +636,48 @@ function renderSalon(){
  const adm=currentRole==="admin"; document.getElementById("salonAjustes").style.display=adm?"block":"none";
  const f=document.getElementById("salonForm");
  if(adm&&f&&!f.firstChild) f.innerHTML='<div class="sgrid"><b>Producto</b><b>Precio $</b><span></span>'+CAT.map(([k,l])=>`<span>${l}</span><input id="sl${k}" type="number" min="0" value="${priceOf(k)}"><span></span>`).join("")+'</div><button class="btn" type="button" onclick="saveSalon()">Guardar precios de salón</button>';
+}
+const BA="America/Argentina/Buenos_Aires";
+function diaMas(off){const [y,m,d]=hoyBA().split("-").map(Number);return new Date(Date.UTC(y,m-1,d+off)).toISOString().slice(0,10)}
+function setCierreDia(off){document.getElementById("cierreDia").value=diaMas(off);renderCierre()}
+function cierreData(day){
+ const ordDay=o=>{const t=o.statusAt?.toDate?.();return t?new Intl.DateTimeFormat("en-CA",{timeZone:BA}).format(t):o.day};
+ const sd=(db.sales||[]).filter(x=>x.day===day&&x.status!=="Anulada");
+ const od=(db.orders||[]).filter(o=>o.status==="Entregado"&&ordDay(o)===day);
+ const rows=[...sd.map(x=>({ch:x.channel==="delivery"?"delivery":"mostrador",pay:x.payment,total:Number(x.total)||0})),
+  ...od.map(o=>({ch:o.delivery==="delivery"?"delivery":"mostrador",pay:o.payment,total:Number(o.total)||0}))];
+ const sum=a=>a.reduce((t,r)=>t+r.total,0), ch=c=>rows.filter(r=>r.ch===c), py=p=>rows.filter(r=>r.pay===p);
+ const rs=(db.rsales||[]).filter(x=>x.day===day&&x.status!=="Anulada");
+ const mostrador=ch("mostrador"), delivery=ch("delivery"), rest={n:rs.length,m:rs.reduce((t,x)=>t+(Number(x.total)||0),0)};
+ return {mostrador:{n:mostrador.length,m:sum(mostrador)},delivery:{n:delivery.length,m:sum(delivery)},restaurantes:rest,
+  total:sum(rows)+rest.m, ventas:rows.length+rest.n, tarjeta:{n:py("tarjeta").length,m:sum(py("tarjeta"))},
+  efectivo:sum(py("efectivo")), transferencia:sum(py("transferencia")), web:od.length,
+  enCurso:(db.orders||[]).filter(o=>(o.status==="Pendiente"||o.status==="En preparación")&&o.day===day).length};
+}
+function renderCierre(){
+ const body=document.getElementById("cierreBody"); if(!body) return;
+ const inp=document.getElementById("cierreDia"); if(!inp.value) inp.value=hoyBA();
+ const day=inp.value, c=cierreData(day), sv=(db.closings||[]).find(x=>x.id===day);
+ const f=day.split("-").reverse().join("/");
+ const row=(l,n,m,b)=>`<tr${b?' style="font-weight:bold;background:#edf1f4"':""}><td>${l}</td><td>${n}</td><td>${fmt(m)}</td></tr>`;
+ let aviso="";
+ if(sv){const same=sv.data?.total===c.total; aviso=`<div class="notice ${same?"":"error"}">✔ Cierre guardado por ${esc(sv.savedBy)}: ${fmt(sv.data?.total)}.${same?"":" ⚠ Ahora el total es distinto (hubo cambios o anulaciones después de guardarlo)."}</div>`}
+ body.innerHTML=`<h3>Jornada del ${f}</h3>${aviso}
+ <table><thead><tr><th>Concepto</th><th>Cantidad</th><th>Importe</th></tr></thead><tbody>
+ ${row("🏪 Mostrador y retiro",c.mostrador.n,c.mostrador.m)}${row("🛵 Delivery",c.delivery.n,c.delivery.m)}${row("🍽️ Restaurantes (latas)",c.restaurantes.n,c.restaurantes.m)}${row("TOTAL VENDIDO",c.ventas,c.total,1)}
+ </tbody></table><br>
+ <table><thead><tr><th>Cómo se cobró</th><th>Operaciones</th><th>Monto</th></tr></thead><tbody>
+ ${row("💳 Tarjeta",c.tarjeta.n,c.tarjeta.m)}<tr><td>💵 Efectivo</td><td></td><td>${fmt(c.efectivo)}</td></tr><tr><td>🏦 Transferencia</td><td></td><td>${fmt(c.transferencia)}</td></tr>
+ </tbody></table>
+ <p class="muted">Incluye ${c.web} pedido${c.web===1?"":"s"} web entregado${c.web===1?"":"s"}.${c.enCurso?` No cuenta${c.enCurso===1?"":"n"} ${c.enCurso} pedido${c.enCurso===1?"":"s"} web pendiente${c.enCurso===1?"":"s"} o en preparación.`:""} Las ventas anuladas y los pedidos cancelados no se suman.</p>
+ <button class="btn" type="button" onclick="saveCierre()">💾 ${sv?"Guardar de nuevo":"Guardar cierre"}</button>`;
+ document.getElementById("cierreLista").innerHTML=(db.closings||[]).slice().sort((a,b)=>b.id.localeCompare(a.id)).slice(0,31).map(x=>`<div class="notice cartline"><span><b>${x.id.split("-").reverse().join("/")}</b> · ${fmt(x.data?.total)} · ${esc(x.savedBy)}</span><button class="btn secondary" style="margin:0" type="button" onclick="document.getElementById('cierreDia').value='${x.id}';renderCierre()">Ver</button></div>`).join("")||'<p class="muted">Todavía no se guardó ningún cierre.</p>';
+}
+async function saveCierre(){
+ const day=document.getElementById("cierreDia").value, ya=(db.closings||[]).some(x=>x.id===day);
+ if(ya&&currentRole!=="admin"){alert("Este día ya tiene un cierre guardado. Solo la Familia puede volver a guardarlo.");return}
+ try{await setDoc(doc(firestore,"closings",day),{day,data:cierreData(day),savedBy:currentUser.email,savedAt:serverTimestamp()});alert("Cierre guardado.")}
+ catch(e){console.error(e);alert("No se pudo guardar el cierre. Revisá las reglas de Firestore.")}
 }
 const NIVEL_ALTO=25, NIVEL_BAJO=5;
 let soloPocos=false;
@@ -719,6 +773,7 @@ function renderAll(){
  })).filter(x=>!soloPocos||x.cl==="rojo"||x.cl==="gris").map(x=>x.html).join("")||'<p class="muted">No hay productos acabándose ni sin stock. ¡Todo bien!</p>';
  document.getElementById("userTable").innerHTML=(db.users||[]).map(u=>`<tr><td>${esc(u.email||u.id)}</td><td>${u.role==="admin"?"👑 Familia":"👷 Empleado"}</td></tr>`).join("");
  renderSalon();
+ renderCierre();
  renderOrders();
  document.getElementById("roleNotice").innerHTML=roleProblem?`<div class="notice error">⚠ ${esc(roleProblem)}</div>`:"";
  renderCarts();
@@ -759,6 +814,7 @@ function startDataListeners(){
   extraUnsubs.push(onSnapshot(doc(firestore,"config","gustos"),(s)=>{pausados=s.exists()?(s.data().pausados||[]):[];renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(collection(firestore,"sales"),(snap)=>{db.sales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","salon"),(s)=>{cfgSalon=s.exists()?s.data():null;const f=document.getElementById("salonForm");if(f)f.innerHTML="";renderAll();},(e)=>console.error(e)));
+  extraUnsubs.push(onSnapshot(collection(firestore,"closings"),(snap)=>{db.closings=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
 }
 
 onAuthStateChanged(auth, async (user)=>{
@@ -774,7 +830,7 @@ onAuthStateChanged(auth, async (user)=>{
     if(stopClientsListener) stopClientsListener();
     stopMovesListener=null; stopClientsListener=null;
     if(stopUsersListener) stopUsersListener(); stopUsersListener=null;
-    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[];
+    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[];
     applyRoleUI();
     renderAll();
   }
@@ -801,6 +857,10 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.setCierreDia = setCierreDia;
+window.renderCierre = renderCierre;
+window.saveCierre = saveCierre;
+window.setChan = setChan;
 window.addItem = addItem;
 window.chgItem = chgItem;
 window.clearTicket = clearTicket;
