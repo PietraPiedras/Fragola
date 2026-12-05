@@ -85,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 17 (Salida al mostrador)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 18 (Restaurantes)</div>
   </div>
 </div>
 
@@ -105,6 +105,7 @@ window.addEventListener("unhandledrejection",function(ev){
 <button onclick="show('clientes',this)">👥 Clientes</button>
 <button onclick="show('historial',this)">📋 Historial</button>
 <button onclick="show('equipo',this)" style="display:none">👤 Equipo</button>
+<button onclick="show('restaurantes',this)" style="display:none">🍽️ Restaurantes</button>
 </nav>
 
 <main>
@@ -236,6 +237,22 @@ window.addEventListener("unhandledrejection",function(ev){
 </div>
 <br>
 <table><thead><tr><th>Usuario</th><th>Tipo</th></tr></thead><tbody id="userTable"></tbody></table>
+</section>
+
+<section id="restaurantes" class="view">
+<h2>🍽️ Restaurantes</h2>
+<p class="muted">Precio de la lata: <b id="litroTxt"></b> por litro (4 L = <span id="p4"></span> · 7 L = <span id="p7"></span>). Se cambia en Venta salón → Precios de salón.</p>
+<table><thead><tr><th>Restaurante</th><th>Vendido</th><th>Cobrado</th><th>Saldo</th><th></th></tr></thead><tbody id="restTable"></tbody></table>
+<h3 id="cobTitulo">Registrar cobro</h3>
+<div class="form"><label>Restaurante</label><select id="cobCli"></select>
+<label>Monto cobrado ($)</label><input id="cobMonto" type="number" min="1">
+<label>Cómo pagó</label><select id="cobMedio"><option value="efectivo">💵 Efectivo</option><option value="transferencia">🏦 Transferencia</option><option value="tarjeta">💳 Tarjeta</option></select>
+<label>Nota (opcional)</label><input id="cobNota" placeholder="Ej.: pago parcial">
+<button class="btn" type="button" onclick="registrarCobro()">Registrar cobro</button></div>
+<h3>Últimas entregas</h3>
+<table><thead><tr><th>Día</th><th>Restaurante</th><th>Latas</th><th>Importe</th><th></th></tr></thead><tbody id="entTable"></tbody></table>
+<h3>Últimos cobros</h3>
+<table><thead><tr><th>Día</th><th>Restaurante</th><th>Monto</th><th>Medio</th><th></th></tr></thead><tbody id="cobTable"></tbody></table>
 </section>
 
 <section id="historial" class="view">
@@ -373,6 +390,8 @@ function renderCarts(){
   const [f,s]=k.split("|");return `<div class="notice cartline"><span>${esc(f)} — ${s} L × <b>${n}</b></span><button class="x" title="Quitar" onclick="removeLine('${kind}',${i})">✕</button></div>`;
  }).join("") || '<p class="muted">Todavía no hay latas escaneadas.</p>';
  render(inCart,"inList","in");render(outCart,"outList","out");
+ const tot=Object.entries(outCart).reduce((a,[k,n])=>a+n*lataPrecio(k.split("|")[1]),0);
+ if(tot&&currentRole==="admin"&&outDest==="cliente") document.getElementById("outList").insertAdjacentHTML("beforeend",`<div class="notice">Importe de la venta: <b>${fmt(tot)}</b></div>`);
 }
 function removeLine(kind,i){
  const cart=kind==="in"?inCart:outCart, k=Object.keys(cart)[i];
@@ -398,10 +417,13 @@ async function confirmExit(){
  if(Object.keys(outCart).length===0){alert("Primero escaneá al menos una lata.");return}
  const driver=document.getElementById("outDriver").value.trim();
  try {
+  const rref=mostr?null:doc(collection(firestore,"rsales")), moveIds=[], items=[];
   for(const [k,n] of Object.entries(outCart)){
    const [f,s]=k.split("|");
-   await addDoc(collection(firestore,"moves"),{date:new Date().toLocaleString("es-AR"),createdAt:serverTimestamp(),type:"SALIDA",flavor:f,size:s,qty:n,operator:(currentUser?.email||"Sin identificar"),client,driver:mostr?"":driver,dest:mostr?"mostrador":"cliente"});
+   const r=await addDoc(collection(firestore,"moves"),{date:new Date().toLocaleString("es-AR"),createdAt:serverTimestamp(),type:"SALIDA",flavor:f,size:s,qty:n,operator:(currentUser?.email||"Sin identificar"),client,driver:mostr?"":driver,dest:mostr?"mostrador":"cliente",...(rref?{rsaleId:rref.id}:{})});
+   moveIds.push(r.id); items.push({flavor:f,size:s,qty:n,price:lataPrecio(s),subtotal:n*lataPrecio(s)});
   }
+  if(rref) await setDoc(rref,{day:hoyBA(),createdAt:serverTimestamp(),status:"Registrada",client,driver,items,moveIds,total:items.reduce((a,i)=>a+i.subtotal,0),by:currentUser.email});
   outCart={};document.getElementById("outDriver").value="";renderCarts();alert(mostr?"Reposición del mostrador registrada.":"Salida registrada correctamente.");
  } catch(e) { console.error(e); alert("No se pudo guardar la salida en Firebase. Revisá la conexión y las reglas de Firestore."); }
 }
@@ -428,7 +450,7 @@ function applyRoleUI(){
   document.getElementById("logoutBtn").style.display = currentUser ? "block" : "none";
   document.querySelectorAll("nav button").forEach(btn=>{
     const label=btn.textContent||"";
-    if(label.includes("Historial")||label.includes("Equipo")) btn.style.display=admin?"":"none";
+    if(label.includes("Historial")||label.includes("Equipo")||label.includes("Restaurantes")) btn.style.display=admin?"":"none";
   });
   document.getElementById("loginOverlay").style.display=currentUser?"none":"flex";
 }
@@ -632,7 +654,7 @@ async function voidSale(id){
 async function saveSalon(){
  if(currentRole!=="admin") return;
  const precios={}; CAT.forEach(([k])=>{precios[k]=Number(document.getElementById("sl"+k).value)||0});
- try{await setDoc(doc(firestore,"config","salon"),{precios,updatedBy:currentUser.email,updatedAt:serverTimestamp()});alert("Precios de salón guardados.")}
+ try{await setDoc(doc(firestore,"config","salon"),{precios,precioLitro:Number(document.getElementById("slLitro").value)||0,updatedBy:currentUser.email,updatedAt:serverTimestamp()});alert("Precios de salón guardados.")}
  catch(e){console.error(e);alert("No se pudieron guardar los precios.")}
 }
 function renderSalon(){
@@ -650,7 +672,54 @@ function renderSalon(){
  document.getElementById("salonTable").innerHTML=hoy.map(s=>`<tr class="${s.status==="Anulada"?"void":""}"><td>${horaBA(s.createdAt)}</td><td>${(s.items||[]).map(i=>i.qty+"× "+esc(i.label)).join(", ")}</td><td>${esc(s.payment)}</td><td>${fmt(s.total)}</td><td>${s.status==="Anulada"?"Anulada: "+esc(s.voidReason):(currentRole==="admin"?`<button class="x" title="Anular venta" onclick="voidSale('${s.id}')">✕</button>`:"")}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Todavía no hay ventas hoy.</td></tr>';
  const adm=currentRole==="admin"; document.getElementById("salonAjustes").style.display=adm?"block":"none";
  const f=document.getElementById("salonForm");
- if(adm&&f&&!f.firstChild) f.innerHTML='<div class="sgrid"><b>Producto</b><b>Precio $</b><span></span>'+CAT.map(([k,l])=>`<span>${l}</span><input id="sl${k}" type="number" min="0" value="${priceOf(k)}"><span></span>`).join("")+'</div><button class="btn" type="button" onclick="saveSalon()">Guardar precios de salón</button>';
+ if(adm&&f&&!f.firstChild) f.innerHTML='<div class="sgrid"><b>Producto</b><b>Precio $</b><span></span>'+CAT.map(([k,l])=>`<span>${l}</span><input id="sl${k}" type="number" min="0" value="${priceOf(k)}"><span></span>`).join("")+'</div><div class="sgrid"><span><b>Precio por litro de lata</b> (restaurantes)</span><input id="slLitro" type="number" min="0" value="'+litro()+'"><span></span></div><button class="btn" type="button" onclick="saveSalon()">Guardar precios de salón</button>';
+}
+const litro=()=>Number(cfgSalon?.precioLitro??8000);
+const lataPrecio=sz=>Number(sz)*litro();
+let restList=[];
+function renderRest(){
+ const t=document.getElementById("restTable"); if(!t||currentRole!=="admin") return;
+ document.getElementById("litroTxt").textContent=fmt(litro()); document.getElementById("p4").textContent=fmt(lataPrecio(4)); document.getElementById("p7").textContent=fmt(lataPrecio(7));
+ const m={}, g=c=>m[c]=m[c]||{c,v:0,p:0};
+ (db.rsales||[]).filter(x=>x.status!=="Anulada").forEach(x=>g(x.client).v+=Number(x.total)||0);
+ (db.payments||[]).filter(x=>x.status!=="Anulado").forEach(x=>g(x.client).p+=Number(x.amount)||0);
+ restList=Object.values(m).sort((a,b)=>(b.v-b.p)-(a.v-a.p));
+ t.innerHTML=restList.map((r,i)=>`<tr><td>${esc(r.c)}</td><td>${fmt(r.v)}</td><td>${fmt(r.p)}</td><td><b>${fmt(r.v-r.p)}</b></td><td><button class="btn secondary" style="margin:0;padding:6px 10px" type="button" onclick="cobrarSaldo(${i})">Cobrar</button></td></tr>`).join("")||'<tr><td colspan="5" class="muted">Todavía no hay entregas a restaurantes.</td></tr>';
+ const sel=document.getElementById("cobCli"), prev=sel.value;
+ sel.innerHTML='<option value="">Elegir...</option>'+db.clients.map(c=>`<option>${esc(c.name)}</option>`).join(""); sel.value=prev;
+ const ord=a=>a.slice().sort((x,y)=>(y.createdAt?.toMillis?.()||0)-(x.createdAt?.toMillis?.()||0)).slice(0,15);
+ document.getElementById("entTable").innerHTML=ord(db.rsales||[]).map(x=>`<tr class="${x.status==="Anulada"?"void":""}"><td>${esc(x.day)}</td><td>${esc(x.client)}</td><td>${(x.items||[]).map(i=>i.qty+"× "+esc(i.flavor)+" "+esc(i.size)+" L").join(", ")}</td><td>${fmt(x.total)}</td><td>${x.status==="Anulada"?"Anulada":`<button class="x" title="Anular entrega" onclick="voidRsale('${x.id}')">✕</button>`}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Sin entregas.</td></tr>';
+ document.getElementById("cobTable").innerHTML=ord(db.payments||[]).map(x=>`<tr class="${x.status==="Anulado"?"void":""}"><td>${esc(x.day)}</td><td>${esc(x.client)}</td><td>${fmt(x.amount)}</td><td>${esc(x.method)}${x.note?" · "+esc(x.note):""}</td><td>${x.status==="Anulado"?"Anulado":`<button class="x" title="Anular cobro" onclick="voidPayment('${x.id}')">✕</button>`}</td></tr>`).join("")||'<tr><td colspan="5" class="muted">Sin cobros.</td></tr>';
+}
+function cobrarSaldo(i){
+ const r=restList[i]; if(!r) return;
+ document.getElementById("cobCli").value=r.c; document.getElementById("cobMonto").value=Math.max(0,r.v-r.p)||"";
+ document.getElementById("cobTitulo").scrollIntoView({behavior:"smooth"});
+}
+async function registrarCobro(){
+ if(currentRole!=="admin") return;
+ const client=document.getElementById("cobCli").value, amount=Number(document.getElementById("cobMonto").value);
+ if(!client||!(amount>0)){alert("Elegí el restaurante y un monto mayor a cero.");return}
+ try{
+  await addDoc(collection(firestore,"payments"),{client,amount,method:document.getElementById("cobMedio").value,note:document.getElementById("cobNota").value.trim(),day:hoyBA(),status:"Registrado",by:currentUser.email,createdAt:serverTimestamp()});
+  document.getElementById("cobMonto").value="";document.getElementById("cobNota").value="";
+ }catch(e){console.error(e);alert("No se pudo registrar el cobro. Revisá las reglas de Firestore.")}
+}
+async function voidRsale(id){
+ if(currentRole!=="admin") return;
+ const x=(db.rsales||[]).find(r=>r.id===id); if(!x||x.status==="Anulada") return;
+ const reason=prompt("Motivo de la anulación (obligatorio). Las latas vuelven a la cámara:"); if(!reason||!reason.trim()) return;
+ const v={voidedBy:currentUser.email,voidedAt:serverTimestamp(),voidReason:reason.trim()};
+ try{
+  for(const mid of (x.moveIds||[])) await updateDoc(doc(firestore,"moves",mid),{voided:true,...v});
+  await updateDoc(doc(firestore,"rsales",id),{status:"Anulada",...v});
+ }catch(e){console.error(e);alert("No se pudo anular la entrega por completo. Revisá el Historial.")}
+}
+async function voidPayment(id){
+ if(currentRole!=="admin") return;
+ const reason=prompt("Motivo de la anulación del cobro (obligatorio):"); if(!reason||!reason.trim()) return;
+ try{await updateDoc(doc(firestore,"payments",id),{status:"Anulado",voidedBy:currentUser.email,voidedAt:serverTimestamp(),voidReason:reason.trim()})}
+ catch(e){console.error(e);alert("No se pudo anular el cobro.")}
 }
 const BA="America/Argentina/Buenos_Aires";
 function diaMas(off){const [y,m,d]=hoyBA().split("-").map(Number);return new Date(Date.UTC(y,m-1,d+off)).toISOString().slice(0,10)}
@@ -684,7 +753,7 @@ function renderCierre(){
  <table><thead><tr><th>Cómo se cobró</th><th>Operaciones</th><th>Monto</th></tr></thead><tbody>
  ${row("💳 Tarjeta",c.tarjeta.n,c.tarjeta.m)}<tr><td>💵 Efectivo</td><td></td><td>${fmt(c.efectivo)}</td></tr><tr><td>🏦 Transferencia</td><td></td><td>${fmt(c.transferencia)}</td></tr>
  </tbody></table>
- <p class="muted">Incluye ${c.web} pedido${c.web===1?"":"s"} web entregado${c.web===1?"":"s"}.${c.enCurso?` No cuenta${c.enCurso===1?"":"n"} ${c.enCurso} pedido${c.enCurso===1?"":"s"} web pendiente${c.enCurso===1?"":"s"} o en preparación.`:""} Las ventas anuladas y los pedidos cancelados no se suman.</p>
+ ${currentRole==="admin"?`<p class="muted">🍽️ Cobros a restaurantes ese día: <b>${fmt((db.payments||[]).filter(p=>p.day===day&&p.status!=="Anulado").reduce((a,p)=>a+Number(p.amount||0),0))}</b> (bajan la deuda; no se suman como ventas).</p>`:""}<p class="muted">Incluye ${c.web} pedido${c.web===1?"":"s"} web entregado${c.web===1?"":"s"}.${c.enCurso?` No cuenta${c.enCurso===1?"":"n"} ${c.enCurso} pedido${c.enCurso===1?"":"s"} web pendiente${c.enCurso===1?"":"s"} o en preparación.`:""} Las ventas anuladas y los pedidos cancelados no se suman.</p>
  <button class="btn" type="button" onclick="saveCierre()">💾 ${sv?"Guardar de nuevo":"Guardar cierre"}</button>`;
  document.getElementById("cierreLista").innerHTML=(db.closings||[]).slice().sort((a,b)=>b.id.localeCompare(a.id)).slice(0,31).map(x=>`<div class="notice cartline"><span><b>${x.id.split("-").reverse().join("/")}</b> · ${fmt(x.data?.total)} · ${esc(x.savedBy)}</span><button class="btn secondary" style="margin:0" type="button" onclick="document.getElementById('cierreDia').value='${x.id}';renderCierre()">Ver</button></div>`).join("")||'<p class="muted">Todavía no se guardó ningún cierre.</p>';
 }
@@ -725,6 +794,7 @@ function addManual(kind,btn){
 async function voidMove(id){
  if(currentRole!=="admin"){alert("Solo la Familia puede anular movimientos.");return}
  const m=db.moves.find(x=>x.id===id); if(!m||m.voided)return;
+ if(m.rsaleId){alert("Esta salida es parte de una venta a restaurante. Anulala desde 🍽️ Restaurantes.");return}
  if(m.type==="ENTRADA" && (db.stock[key(m.flavor,m.size)]||0)-Number(m.qty)<0){
   alert("No se puede anular: ya salieron latas de esa entrada y el stock quedaría negativo. Primero anulá las salidas correspondientes.");return;
  }
@@ -791,6 +861,7 @@ function renderAll(){
  const mh=(db.moves||[]).filter(m=>m.dest==="mostrador"&&!m.voided&&m.createdAt?.toDate&&new Intl.DateTimeFormat("en-CA",{timeZone:BA}).format(m.createdAt.toDate())===hoyBA()).reduce((a,m)=>a+Number(m.qty||0),0);
  document.getElementById("mostHoy").textContent=mh;
  renderSalon();
+ renderRest();
  renderCierre();
  renderOrders();
  document.getElementById("roleNotice").innerHTML=roleProblem?`<div class="notice error">⚠ ${esc(roleProblem)}</div>`:"";
@@ -833,6 +904,8 @@ function startDataListeners(){
   extraUnsubs.push(onSnapshot(collection(firestore,"sales"),(snap)=>{db.sales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","salon"),(s)=>{cfgSalon=s.exists()?s.data():null;const f=document.getElementById("salonForm");if(f)f.innerHTML="";renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(collection(firestore,"closings"),(snap)=>{db.closings=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+  extraUnsubs.push(onSnapshot(collection(firestore,"rsales"),(snap)=>{db.rsales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+  if(currentRole==="admin") extraUnsubs.push(onSnapshot(collection(firestore,"payments"),(snap)=>{db.payments=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
 }
 
 onAuthStateChanged(auth, async (user)=>{
@@ -848,7 +921,7 @@ onAuthStateChanged(auth, async (user)=>{
     if(stopClientsListener) stopClientsListener();
     stopMovesListener=null; stopClientsListener=null;
     if(stopUsersListener) stopUsersListener(); stopUsersListener=null;
-    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[];
+    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[]; db.rsales=[]; db.payments=[];
     applyRoleUI();
     renderAll();
   }
@@ -875,6 +948,10 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.registrarCobro = registrarCobro;
+window.cobrarSaldo = cobrarSaldo;
+window.voidRsale = voidRsale;
+window.voidPayment = voidPayment;
 window.setDest = setDest;
 window.setCierreDia = setCierreDia;
 window.renderCierre = renderCierre;
