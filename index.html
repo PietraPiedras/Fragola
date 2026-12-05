@@ -87,9 +87,12 @@ window.addEventListener("unhandledrejection",function(ev){
 <button onclick="show('clientes',this)">👥 Clientes</button>
 <button onclick="show('historial',this)">📋 Historial</button>
 <button onclick="show('equipo',this)" style="display:none">👤 Equipo</button>
+<button onclick="show('pedidosWeb',this); refrescarPedidos()">Pedidos web</button>
 </nav>
 
 <main>
+<section class="view" id="pedidosWeb"><h2>Pedidos web</h2><button onclick="refrescarPedidos()">Actualizar</button>
+<p role="status" id="orderMessage"></p><div id="orderList"></div></section>
 <section id="inicio" class="view active">
   <h2>Resumen</h2>
   <div class="actions">
@@ -190,6 +193,7 @@ window.addEventListener("unhandledrejection",function(ev){
   <button class="btn" type="button" onclick="closeCam()">Terminar y cerrar cámara</button>
 </div>
 
+<script src="pedidos/endpoint.js"></script><script src="pedidos/bandeja.js"></script>
 <script type="module">
 let initializeApp,getApp,getApps,deleteApp,getFirestore,collection,addDoc,getDoc,doc,onSnapshot,serverTimestamp,updateDoc,deleteDoc,setDoc,getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword;
 {
@@ -607,6 +611,7 @@ onAuthStateChanged(auth, async (user)=>{
     const op=document.getElementById("inOperator");
     if(op) op.value=user.email||"";
   }else{
+    document.getElementById("orderList").replaceChildren();
     currentUser=null; currentRole=null; firebaseReady=false;
     db={stock:{},clients:[],moves:[]};
     if(stopMovesListener) stopMovesListener();
@@ -627,6 +632,26 @@ renderAll();
 
 // Firebase usa <script type="module">, por eso las funciones deben quedar
 // disponibles globalmente para los botones con onclick del HTML.
+window.refrescarPedidos=async function(){
+ const list=document.getElementById("orderList"), message=document.getElementById("orderMessage");
+ const user=auth.currentUser;
+ if(!user)return;
+ async function request(action,data){
+  const token=await user.getIdToken();
+  const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({action,data})});
+  if(!response.ok)throw Error("No se pudo actualizar. Revisá la conexión y la configuración de pedidos.");
+  return response.json();
+ }
+ try{
+  const rows=await request("list");
+  if(auth.currentUser?.uid!==user.uid)return;
+  message.textContent="";
+  showOrders(list,rows,async(id,state)=>{
+   try{await request("state",{id,state});await refrescarPedidos()}catch(e){message.textContent=e.message}
+  });
+ }catch(e){list.replaceChildren();message.textContent=e.message}
+};
+setInterval(()=>{if(auth.currentUser && !document.hidden && document.getElementById("pedidosWeb").classList.contains("active"))refrescarPedidos()},15000);
 window.show = show;
 window.showById = showById;
 window.scanEntry = scanEntry;
