@@ -85,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 22 (Temporada alta y baja)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 23 (Precio de compra)</div>
   </div>
 </div>
 
@@ -263,7 +263,8 @@ window.addEventListener("unhandledrejection",function(ev){
 <h3 style="margin-top:0">Anotar movimiento</h3>
 <label>Insumo</label><select id="imIng" onchange="updUnidad()"></select>
 <label>¿Qué pasó?</label><div class="fbar" id="imTipoBtns"></div>
-<label>Cantidad <span id="imUnidad" class="muted"></span></label><input id="imQty" type="number" min="0" step="any" inputmode="decimal">
+<label>Cantidad <span id="imUnidad" class="muted"></span></label><input id="imQty" type="number" min="0" step="any" inputmode="decimal" oninput="prevPrecio()">
+<div id="imPrecioBox" style="display:none"><label>Precio total pagado ($) <span class="muted">(solo lo ve la Familia)</span></label><input id="imTotal" type="number" min="0" step="any" inputmode="decimal" oninput="prevPrecio()"><p class="muted" id="imPrev"></p></div>
 <label>Nota (opcional)</label><input id="imNota" placeholder="Ej.: llegó del proveedor">
 <button class="btn" type="button" onclick="registrarIns()">Registrar</button>
 </div>
@@ -744,13 +745,15 @@ function renderIns(){
  const t=document.getElementById("insTable"); if(!t) return;
  const ing=db.ingr||[], st=insStock(), sel=document.getElementById("imIng"), prev=sel.value;
  sel.innerHTML='<option value="">Elegir...</option>'+ing.map(i=>`<option value="${i.id}">${esc(i.name)} (${UN[i.unit]})</option>`).join(""); sel.value=prev; updUnidad();
+ document.getElementById("imPrecioBox").style.display=(currentRole==="admin"&&imTipo==="ENTRADA")?"block":"none";
  document.getElementById("imTipoBtns").innerHTML=[["ENTRADA","📦 Recibí"],["USO","🍳 Usé"],["CONTEO","🔢 Conteo"]].map(([v,l])=>`<button class="pay ${imTipo===v?"on":""}" type="button" onclick="setTipo('${v}')">${l}</button>`).join("");
  t.innerHTML=ing.map(i=>`<tr><td>${esc(i.name)}</td><td><b>${nq(st[i.id]||0)}</b> ${UNS[i.unit]}</td></tr>`).join("")||'<tr><td colspan="2" class="muted">La Familia todavía no cargó ingredientes.</td></tr>';
  const lbl={ENTRADA:"📦 Recibido",USO:"🍳 Usado",CONTEO:"🔢 Conteo"};
  document.getElementById("imTable").innerHTML=(db.imoves||[]).slice().sort((a,b)=>(b.createdAt?.toMillis?.()||9e15)-(a.createdAt?.toMillis?.()||9e15)).slice(0,20).map(m=>{
   const u=UNS[m.unit]||"", extra=m.type==="CONTEO"&&m.expected!=null?` <small class="muted">(esperado ${nq(m.expected)}, diferencia ${nq(m.qty-m.expected)})</small>`:"";
-  const acc=m.voided?"Anulado":(currentRole==="admin"?`<button class="x" title="Anular" onclick="voidIns('${m.id}')">✕</button>`:"");
-  return `<tr class="${m.voided?"void":""}"><td>${esc(m.day)}</td><td>${esc(m.ingName)}</td><td>${lbl[m.type]||""}</td><td>${nq(m.qty)} ${u}${extra}</td><td>${esc(m.by)}</td><td>${acc}</td></tr>`;
+  const pc=db.ipurch?.[m.id], precio=pc?` <small class="muted">(pagó ${fmt(pc.total)} → ${fmt(pc.unit)} por ${u})</small>`:"";
+  const acc=m.voided?"Anulado":(currentRole==="admin"?`${m.type==="ENTRADA"&&!pc?`<button class="x" title="Poner el precio pagado" style="width:auto;padding:0 8px" onclick="ponerPrecio('${m.id}')">💲</button> `:""}<button class="x" title="Anular" onclick="voidIns('${m.id}')">✕</button>`:"");
+  return `<tr class="${m.voided?"void":""}"><td>${esc(m.day)}</td><td>${esc(m.ingName)}</td><td>${lbl[m.type]||""}</td><td>${nq(m.qty)} ${u}${extra}${precio}</td><td>${esc(m.by)}</td><td>${acc}</td></tr>`;
  }).join("")||'<tr><td colspan="6" class="muted">Sin movimientos.</td></tr>';
 }
 async function registrarIns(){
@@ -759,8 +762,32 @@ async function registrarIns(){
  if(imTipo!=="CONTEO"&&!(qty>0)){alert("La cantidad tiene que ser mayor a cero.");return}
  const d={ing:id,ingName:i.name,unit:i.unit,type:imTipo,qty,note:document.getElementById("imNota").value.trim(),day:hoyBA(),by:currentUser.email,createdAt:serverTimestamp()};
  if(imTipo==="CONTEO") d.expected=insStock()[id]||0;
- try{await addDoc(collection(firestore,"imoves"),d);document.getElementById("imQty").value="";document.getElementById("imNota").value=""}
+ try{
+  const r=await addDoc(collection(firestore,"imoves"),d);
+  const tot=Number(document.getElementById("imTotal").value);
+  if(currentRole==="admin"&&imTipo==="ENTRADA"&&tot>0) await guardarCompra(r.id,id,qty,tot,i);
+  document.getElementById("imQty").value="";document.getElementById("imNota").value="";document.getElementById("imTotal").value="";prevPrecio();
+ }
  catch(e){console.error(e);alert("No se pudo guardar el movimiento.")}
+}
+function prevPrecio(){
+ const el=document.getElementById("imPrev"); if(!el) return;
+ const i=ingName(document.getElementById("imIng").value), q=Number(document.getElementById("imQty").value), t=Number(document.getElementById("imTotal").value);
+ el.textContent=(i&&q>0&&t>0)?"= "+fmt(t/q)+" por "+UNS[i.unit]:"";
+}
+async function guardarCompra(mid,ingId,qty,total,i){
+ const unit=total/qty, prev=db.icost?.[ingId]?.cost;
+ await setDoc(doc(firestore,"ipurchases",mid),{ing:ingId,qty,total,unit,day:hoyBA(),by:currentUser.email,createdAt:serverTimestamp()});
+ await setDoc(doc(firestore,"ingredientCosts",ingId),{cost:unit,day:hoyBA(),updatedBy:currentUser.email,source:"compra"});
+ const dif=prev>0?" Antes: "+fmt(prev)+" ("+(unit>=prev?"+":"")+Math.round((unit/prev-1)*100)+"%).":"";
+ alert("Quedó a "+fmt(unit)+" por "+UNS[i.unit]+"."+dif+" Ya se usa en los costos.");
+}
+async function ponerPrecio(mid){
+ if(currentRole!=="admin") return;
+ const m=(db.imoves||[]).find(x=>x.id===mid), i=m&&ingName(m.ing); if(!m||!i) return;
+ const v=prompt("¿Cuánto se pagó en total por "+nq(m.qty)+" "+UNS[i.unit]+" de "+i.name+"? ($)");
+ if(v===null||!(Number(v)>0)) return;
+ try{await guardarCompra(mid,m.ing,Number(m.qty),Number(v),i)}catch(e){console.error(e);alert("No se pudo guardar el precio. Revisá las reglas de Firestore.")}
 }
 async function voidIns(id){
  if(currentRole!=="admin") return;
@@ -891,7 +918,7 @@ function renderCostos(){
  renderFijos();
  const ing=db.ingr||[], sig=JSON.stringify([ing.map(i=>[i.id,i.name,i.unit]),db.icost]);
  if(sig!==costSig){costSig=sig;
-  t.innerHTML=ing.map(i=>`<tr><td>${esc(i.name)}</td><td><input id="ci_${i.id}" type="number" min="0" step="any" value="${db.icost?.[i.id]?.cost??""}" style="width:130px"> $ / ${UNS[i.unit]}<br><small class="muted">${db.icost?.[i.id]?.day?"actualizado "+esc(db.icost[i.id].day):""}</small></td><td><button class="btn secondary" style="margin:0;padding:6px 10px" type="button" onclick="saveCost('${i.id}')">Guardar</button></td></tr>`).join("")||'<tr><td colspan="3" class="muted">Agregá el primer ingrediente arriba.</td></tr>';
+  t.innerHTML=ing.map(i=>`<tr><td>${esc(i.name)}</td><td><input id="ci_${i.id}" type="number" min="0" step="any" value="${db.icost?.[i.id]?.cost??""}" style="width:130px"> $ / ${UNS[i.unit]}<br><small class="muted">${db.icost?.[i.id]?.day?"actualizado "+esc(db.icost[i.id].day)+(db.icost[i.id].source==="compra"?" (por compra)":""):""}</small></td><td><button class="btn secondary" style="margin:0;padding:6px 10px" type="button" onclick="saveCost('${i.id}')">Guardar</button></td></tr>`).join("")||'<tr><td colspan="3" class="muted">Agregá el primer ingrediente arriba.</td></tr>';
   if(document.getElementById("recEditor").firstChild) drawRec();
  }
  if(!document.getElementById("recEditor").firstChild) loadRec(recDraft.idx);
@@ -1140,6 +1167,7 @@ function startDataListeners(){
     extraUnsubs.push(onSnapshot(collection(firestore,"ingredientCosts"),(snap)=>{const m={};snap.docs.forEach(d=>m[d.id]=d.data());db.icost=m;renderAll();},(e)=>console.error(e)));
     extraUnsubs.push(onSnapshot(collection(firestore,"recipes"),(snap)=>{db.recipes=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
     extraUnsubs.push(onSnapshot(collection(firestore,"overheads"),(snap)=>{db.over=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
+    extraUnsubs.push(onSnapshot(collection(firestore,"ipurchases"),(snap)=>{const m={};snap.docs.forEach(d=>m[d.id]=d.data());db.ipurch=m;renderAll();},(e)=>console.error(e)));
     extraUnsubs.push(onSnapshot(doc(firestore,"config","costos"),(sn)=>{cfgCostos=sn.exists()?sn.data():null;renderAll();},(e)=>console.error(e)));
   }
   extraUnsubs.push(onSnapshot(collection(firestore,"rsales"),(snap)=>{db.rsales=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
@@ -1159,7 +1187,7 @@ onAuthStateChanged(auth, async (user)=>{
     if(stopClientsListener) stopClientsListener();
     stopMovesListener=null; stopClientsListener=null;
     if(stopUsersListener) stopUsersListener(); stopUsersListener=null;
-    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[]; db.rsales=[]; db.payments=[]; db.ingr=[]; db.imoves=[]; db.icost={}; db.recipes=[]; db.over=[]; cfgCostos=null;
+    extraUnsubs.forEach(f=>f()); extraUnsubs=[]; db.orders=[]; db.sales=[]; db.closings=[]; db.rsales=[]; db.payments=[]; db.ingr=[]; db.imoves=[]; db.icost={}; db.recipes=[]; db.over=[]; db.ipurch={}; cfgCostos=null;
     applyRoleUI();
     renderAll();
   }
@@ -1186,6 +1214,8 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.prevPrecio = prevPrecio;
+window.ponerPrecio = ponerPrecio;
 window.editFijo = editFijo;
 window.setTemp = setTemp;
 window.foToggle = foToggle;
