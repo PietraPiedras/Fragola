@@ -85,7 +85,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 20 (Costos fijos)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 22 (Temporada alta y baja)</div>
   </div>
 </div>
 
@@ -275,6 +275,8 @@ window.addEventListener("unhandledrejection",function(ev){
 
 <section id="costos" class="view">
 <h2>💲 Costos y recetas</h2>
+<div class="fbar" id="tempBtns"></div>
+<p class="muted">La temporada elegida define los <b>costos fijos</b>, las <b>recetas</b> y el <b>resumen</b> de más abajo. Los ingredientes y sus costos son los mismos todo el año.</p>
 <div class="form" style="max-width:none"><h3 style="margin-top:0">Nuevo ingrediente</h3>
 <label>Nombre</label><input id="niName" placeholder="Ej.: Leche">
 <label>Unidad</label><select id="niUnit"><option value="kg">Kilos (kg)</option><option value="l">Litros (l)</option><option value="u">Unidades (u)</option></select>
@@ -282,8 +284,8 @@ window.addEventListener("unhandledrejection",function(ev){
 <button class="btn" type="button" onclick="altaIng()">Agregar ingrediente</button></div>
 <h3>Ingredientes y costos</h3>
 <table><thead><tr><th>Ingrediente</th><th>Costo por unidad</th><th></th></tr></thead><tbody id="costTable"></tbody></table>
-<h3>Costos fijos del mes</h3>
-<p class="muted">Mano de obra, luz y otros gastos. Se reparten entre los kilos de helado que se hacen por mes y se suman al costo de cada kilo.</p>
+<h3>Costos fijos (por mes)</h3>
+<p class="muted">Son los gastos que hay que pagar se venda mucho o poco: mano de obra, luz y otros. Cargalos como son <b>en la temporada elegida</b> (por ejemplo, la luz de un mes de verano en temporada alta). Se reparten entre los kilos que se hacen por mes y se suman al costo de cada kilo.</p>
 <div class="form" style="max-width:none">
 <label>Tipo</label><select id="foKind" onchange="foToggle()"><option value="mano">👷 Mano de obra (horas × valor hora)</option><option value="luz">💡 Luz</option><option value="otro">🧾 Otro gasto</option></select>
 <label>Nombre</label><input id="foName" placeholder="Ej.: Sueldo de Juan / Factura de luz">
@@ -291,10 +293,10 @@ window.addEventListener("unhandledrejection",function(ev){
 <div id="foMonto" style="display:none"><label>Monto por mes ($)</label><input id="foAmt" type="number" min="0" step="any"></div>
 <button class="btn" type="button" onclick="altaFijo()">Agregar</button></div>
 <table><thead><tr><th>Concepto</th><th>Por mes</th><th></th></tr></thead><tbody id="foTable"></tbody></table>
-<div class="form" style="max-width:none;margin-top:14px"><label>Kilos de helado que se hacen por mes</label><input id="kgMes" type="number" min="0" step="any">
+<div id="fijoInfo"></div>
+<div class="form" style="max-width:none;margin-top:14px"><label id="kgMesLbl">Kilos de helado que se hacen por mes</label><input id="kgMes" type="number" min="0" step="any">
 <p class="muted" id="kgMesNota"></p>
-<button class="btn secondary" type="button" onclick="usarReal()">Usar la producción real</button> <button class="btn" type="button" onclick="saveKilosMes()">Guardar kilos por mes</button>
-<p id="fijoKgTxt"></p></div>
+<button class="btn secondary" type="button" onclick="usarReal()">Usar la producción real del último mes</button> <button class="btn" type="button" onclick="saveKilosMes()">Guardar kilos</button></div>
 <h3>Receta de un gusto</h3>
 <div class="form" style="max-width:none" id="recEditor"></div>
 <h3>Resumen por gusto</h3>
@@ -608,7 +610,7 @@ function closeCam(){
 const SIZES=[["250","¼ kg",11000,2],["500","½ kg",21000,3],["750","¾ kg",30000,3],["1000","1 kg",39000,4]];
 const EXTRAS=[["cucuruchos","Cucuruchos"],["vasitos","Vasitos"],["tacitas","Tacitas plásticas"]];
 let ordFilter="Pendiente", cfgPrecios=null, pausados=[], extraUnsubs=[];
-const fmt=n=>"$"+Number(n||0).toLocaleString("es-AR");
+const fmt=n=>"$"+Number(n||0).toLocaleString("es-AR",{maximumFractionDigits:0});
 function setOrdFilter(f){ordFilter=f;renderOrders()}
 function orderCard(o){
  const posnet=o.delivery==="delivery"&&o.payment==="tarjeta";
@@ -809,9 +811,19 @@ function drawRec(){
  <button class="btn" type="button" onclick="saveRec()">Guardar receta</button>`;
  updRecCost();
 }
-const fixedTotal=()=>(db.over||[]).reduce((a,o)=>a+(Number(o.amount)||0),0);
-const kilosMes=()=>Number(cfgCostos?.kilosMes)||0;
-const fijoKg=()=>kilosMes()>0?fixedTotal()/kilosMes():0;
+const mesActual=()=>hoyBA().slice(0,7);
+const mesDe=ts=>ts?.toDate?new Intl.DateTimeFormat("en-CA",{timeZone:BA}).format(ts.toDate()).slice(0,7):"";
+function mesMenos(m,n){const [y,mm]=m.split("-").map(Number);return new Date(Date.UTC(y,mm-1-n,1)).toISOString().slice(0,7)}
+const kgDeMes=m=>(db.moves||[]).filter(x=>x.type==="ENTRADA"&&!x.voided&&mesDe(x.createdAt)===m).reduce((a,x)=>a+Number(x.qty||0)*Number(x.size||0),0)*kgL();
+let temp="alta";
+const TN={alta:"🌞 Temporada alta",baja:"❄️ Temporada baja"};
+const tempOf=o=>o.temp==="baja"?"baja":"alta";
+function fijoTemp(t){
+ const total=(db.over||[]).filter(o=>tempOf(o)===t).reduce((a,o)=>a+(Number(o.amount)||0),0);
+ const kilos=Number(t==="alta"?(cfgCostos?.kilosAlta??cfgCostos?.kilosMes):cfgCostos?.kilosBaja)||0;
+ return {total,kilos,perKg:kilos>0?total/kilos:0};
+}
+const fijoKg=(t=temp)=>fijoTemp(t).perKg;
 function updRecCost(){
  const st=document.getElementById("recStatus");
  if(st) st.innerHTML=recDirty?'<div class="notice error" style="display:block">● Cambios <b>sin guardar</b>. Tocá "Guardar receta" al final.</div>':(recDraft.saved?'<div class="notice" style="display:block">✔ Receta guardada.</div>':'<div class="notice" style="display:block;background:#fff6d6">Receta nueva: todavía no está guardada.</div>');
@@ -821,7 +833,7 @@ function updRecCost(){
  const f=fijoKg(), tot=c.kg+f;
  const pt=POTES.map(([k,kg,l])=>{const co=tot*kg,pr=priceOf(k);return `<tr><td>Pote ${l}</td><td>${fmt(co)}</td><td>${fmt(pr)}</td><td>${Math.round((pr-co)/pr*100)}%</td></tr>`}).join("");
  const lt=[4,7].map(L=>{const co=tot*kgL()*L,pr=lataPrecio(L);return `<tr><td>Lata ${L} L</td><td>${fmt(co)}</td><td>${fmt(pr)}</td><td>${Math.round((pr-co)/pr*100)}%</td></tr>`}).join("");
- el.innerHTML=`<div class="notice" style="display:block">Ingredientes de la tanda: <b>${fmt(c.tanda)}</b><br>Por kg: ingredientes <b>${fmt(c.kg)}</b> + mano de obra, luz y otros <b>${fmt(f)}</b> = <b>${fmt(tot)}</b> por kg${kilosMes()>0?"":"<br><small>⚠ Falta cargar los kilos por mes para repartir mano de obra y luz.</small>"}</div>
+ el.innerHTML=`<div class="notice" style="display:block">${TN[temp]} · Ingredientes de la tanda: <b>${fmt(c.tanda)}</b><br>Por kg: ingredientes <b>${fmt(c.kg)}</b> + mano de obra, luz y otros <b>${fmt(f)}</b> = <b>${fmt(tot)}</b> por kg${fijoTemp(temp).perKg>0?"":"<br><small>⚠ Falta cargar los costos fijos y los kilos por mes de esta temporada.</small>"}<br><small>Costo total por kg: ${TN.alta} ${fmt(c.kg+fijoKg("alta"))} · ${TN.baja} ${fmt(c.kg+fijoKg("baja"))}</small></div>
  <table><thead><tr><th></th><th>Costo total</th><th>Precio de venta</th><th>Margen</th></tr></thead><tbody>${pt}${lt}</tbody></table>`;
 }
 async function saveRec(){
@@ -839,32 +851,40 @@ async function altaFijo(){
  const amount=kind==="mano"?hs*rate:amt;
  if(!name||!(amount>0)){alert(kind==="mano"?"Escribí el nombre, las horas y el valor de la hora.":"Escribí el nombre y el monto por mes.");return}
  try{
-  await addDoc(collection(firestore,"overheads"),{kind,name,amount,...(kind==="mano"?{hours:hs,rate}:{}),createdBy:currentUser.email,createdAt:serverTimestamp()});
+  await addDoc(collection(firestore,"overheads"),{kind,name,amount,temp,...(kind==="mano"?{hours:hs,rate}:{}),createdBy:currentUser.email,createdAt:serverTimestamp()});
   ["foName","foHs","foRate","foAmt"].forEach(i=>document.getElementById(i).value="");
  }catch(e){console.error(e);alert("No se pudo guardar. Revisá las reglas de Firestore.")}
 }
+async function editFijo(id){
+ if(currentRole!=="admin") return;
+ const o=(db.over||[]).find(x=>x.id===id); if(!o) return;
+ const v=prompt(o.kind==="mano"?"Horas por mes (valor de la hora: "+fmt(o.rate)+"):":"Monto por mes ($):",o.kind==="mano"?o.hours:o.amount);
+ if(v===null||!(Number(v)>0)) return;
+ try{await updateDoc(doc(firestore,"overheads",id),o.kind==="mano"?{hours:Number(v),amount:Number(v)*Number(o.rate)}:{amount:Number(v)})}catch(e){console.error(e);alert("No se pudo cambiar.")}
+}
 async function delFijo(id){
- if(currentRole!=="admin"||!confirm("¿Sacar este costo fijo?")) return;
+ if(currentRole!=="admin"||!confirm("¿Sacar este costo?")) return;
  try{await deleteDoc(doc(firestore,"overheads",id))}catch(e){console.error(e);alert("No se pudo borrar.")}
 }
-function prodReal(){
- const lim=Date.now()-30*864e5;
- return (db.moves||[]).filter(m=>m.type==="ENTRADA"&&!m.voided&&(m.createdAt?.toMillis?.()||0)>=lim).reduce((a,m)=>a+Number(m.qty||0)*Number(m.size||0),0)*kgL();
-}
-function usarReal(){document.getElementById("kgMes").value=Math.round(prodReal())}
+function setTemp(t){temp=t;foSig="";recSig="";renderAll();if(document.getElementById("recEditor")?.firstChild)updRecCost()}
+function usarReal(){const m=mesMenos(mesActual(),1);document.getElementById("kgMes").value=Math.round(kgDeMes(m)||kgDeMes(mesActual()))}
 async function saveKilosMes(){
  const v=Number(document.getElementById("kgMes").value); if(!(v>0)){alert("Escribí los kilos por mes.");return}
- try{await setDoc(doc(firestore,"config","costos"),{kilosMes:v,updatedBy:currentUser.email,updatedAt:serverTimestamp()},{merge:true});alert("Guardado.")}catch(e){console.error(e);alert("No se pudo guardar.")}
+ try{await setDoc(doc(firestore,"config","costos"),{[temp==="alta"?"kilosAlta":"kilosBaja"]:v,updatedBy:currentUser.email,updatedAt:serverTimestamp()},{merge:true});alert("Guardado para "+TN[temp]+".")}catch(e){console.error(e);alert("No se pudo guardar.")}
 }
 let foSig="";
 function renderFijos(){
  const t=document.getElementById("foTable"); if(!t) return;
- const sig=JSON.stringify([db.over,cfgCostos,Math.round(prodReal()),cfgSalon?.kgPorLitro]); if(sig===foSig) return; foSig=sig;
- const ic={mano:"👷",luz:"💡",otro:"🧾"};
- t.innerHTML=(db.over||[]).map(o=>`<tr><td>${ic[o.kind]||""} ${esc(o.name)}${o.kind==="mano"?`<br><small class="muted">${nq(o.hours)} h × ${fmt(o.rate)}</small>`:""}</td><td>${fmt(o.amount)}</td><td><button class="x" type="button" title="Sacar" onclick="delFijo('${o.id}')">✕</button></td></tr>`).join("")||'<tr><td colspan="3" class="muted">Todavía no cargaste mano de obra ni luz.</td></tr>';
- const k=document.getElementById("kgMes"); if(k&&document.activeElement!==k&&cfgCostos?.kilosMes) k.value=cfgCostos.kilosMes;
- document.getElementById("kgMesNota").textContent=`Producción real de los últimos 30 días según las entradas de latas: ${nq(prodReal())} kg (con ${nq(kgL())} kg por litro).`+(cfgCostos?.kilosMes?"":" Todavía no guardaste los kilos por mes: sin eso, la mano de obra y la luz no se reparten.");
- document.getElementById("fijoKgTxt").innerHTML=`Costos fijos del mes: <b>${fmt(fixedTotal())}</b> · Se suman <b>${fmt(fijoKg())}</b> a cada kilo de helado.`;
+ document.getElementById("tempBtns").innerHTML=["alta","baja"].map(k=>`<button class="pay ${temp===k?"on":""}" type="button" onclick="setTemp('${k}')">${TN[k]}</button>`).join("");
+ const info=fijoTemp(temp), sig=JSON.stringify([temp,db.over,cfgCostos,Math.round(kgDeMes(mesMenos(mesActual(),1))),cfgSalon?.kgPorLitro]); if(sig===foSig) return; foSig=sig;
+ const ic={mano:"👷",luz:"💡",otro:"🧾"}, mine=(db.over||[]).filter(o=>tempOf(o)===temp);
+ t.innerHTML=mine.map(o=>`<tr><td>${ic[o.kind]||""} ${esc(o.name)}${o.kind==="mano"?`<br><small class="muted">${nq(o.hours)} h × ${fmt(o.rate)}</small>`:""}</td><td>${fmt(o.amount)}</td><td><button class="x" type="button" title="Cambiar monto" onclick="editFijo('${o.id}')">✎</button> <button class="x" type="button" title="Sacar" onclick="delFijo('${o.id}')">✕</button></td></tr>`).join("")||'<tr><td colspan="3" class="muted">Todavía no cargaste costos fijos para esta temporada.</td></tr>';
+ const a=fijoTemp("alta"), b=fijoTemp("baja");
+ document.getElementById("fijoInfo").innerHTML=`<div class="notice" style="display:block">${TN[temp]}: costos fijos <b>${fmt(info.total)}</b> por mes${info.kilos>0?` ÷ <b>${nq(info.kilos)} kg</b> por mes = <b>${fmt(info.perKg)}</b> que se suman a cada kilo`:" · ⚠ Falta cargar los kilos por mes (abajo)"}.</div>
+ <p class="muted">Comparación: ${TN.alta} <b>${fmt(a.perKg)}</b> por kg · ${TN.baja} <b>${fmt(b.perKg)}</b> por kg. Con menos kilos, los mismos gastos se reparten entre menos helado y cada kilo sale más caro.</p>`;
+ document.getElementById("kgMesLbl").textContent="Kilos de helado que se hacen por mes en "+TN[temp].replace(/^\S+\s/,"").toLowerCase();
+ const k=document.getElementById("kgMes"); if(k&&document.activeElement!==k) k.value=info.kilos||"";
+ document.getElementById("kgMesNota").textContent="Producción real del último mes (según las entradas de latas): "+nq(kgDeMes(mesMenos(mesActual(),1)))+" kg.";
 }
 function renderCostos(){
  const t=document.getElementById("costTable"); if(!t||currentRole!=="admin") return;
@@ -875,7 +895,7 @@ function renderCostos(){
   if(document.getElementById("recEditor").firstChild) drawRec();
  }
  if(!document.getElementById("recEditor").firstChild) loadRec(recDraft.idx);
- const rs=(db.recipes||[]).slice().sort((a,b)=>a.id.localeCompare(b.id)), rsig=JSON.stringify([rs,db.icost,cfgSalon,db.over,cfgCostos]);
+ const rs=(db.recipes||[]).slice().sort((a,b)=>a.id.localeCompare(b.id)), rsig=JSON.stringify([rs,db.icost,cfgSalon,temp,Math.round(fijoKg("alta")),Math.round(fijoKg("baja"))]);
  if(rsig!==recSig){recSig=rsig;
   document.getElementById("recTable").innerHTML=rs.map(r=>{const c=recCalc(r.lines,r.yieldKg),tk=c.kg+fijoKg(),co=tk*0.25,pr=priceOf("p250");return `<tr><td>${esc(r.flavor)}</td><td>${fmt(tk)}</td><td>${fmt(co)}</td><td>${fmt(pr)}</td><td>${pr?Math.round((pr-co)/pr*100)+"%":"-"}</td></tr>`}).join("")||'<tr><td colspan="5" class="muted">Todavía no hay recetas guardadas.</td></tr>';
   const k=document.getElementById("kgLitro"); if(k&&document.activeElement!==k) k.value=kgL();
@@ -1166,6 +1186,8 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.editFijo = editFijo;
+window.setTemp = setTemp;
 window.foToggle = foToggle;
 window.altaFijo = altaFijo;
 window.delFijo = delFijo;
