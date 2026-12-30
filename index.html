@@ -57,6 +57,9 @@ header{flex-wrap:wrap;gap:8px;border-bottom:4px solid #c9a227}nav button.active{
 .tk .q{display:flex;align-items:center;gap:10px}.tk .q button{width:38px;height:38px;border-radius:50%;border:2px solid #33383e;background:#fff;font-size:20px;font-weight:bold;cursor:pointer}
 .tot{font-size:30px;font-weight:bold;text-align:right;margin:10px 0}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g2 label{margin:6px 0 4px;font-size:14px}
+#nav2{background:#f4f6f8;padding:8px 14px;box-shadow:none;gap:6px}#nav2 button{background:#fff;border:1px solid #ccd3da;font-size:14px;padding:9px 12px}#nav2 button.active{background:#d63f6a;color:#fff;border-color:#d63f6a}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.tile{border:2px solid #e6dcc3;background:#fffaf0;border-radius:18px;padding:18px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:17px;color:#20252b}.tile small{color:#68737d;font-size:13px}.tile:active{background:#fde8ee;border-color:#d63f6a}
 </style>
 </head>
 <body>
@@ -86,7 +89,7 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 26 (Cierre manual y comisiones)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 27 (Menú ordenado)</div>
   </div>
 </div>
 
@@ -95,29 +98,16 @@ window.addEventListener("unhandledrejection",function(ev){
   <div class="userbar"><div id="mode">Sin sesión</div><button class="logout" id="logoutBtn" type="button" style="display:none">Salir</button></div>
 </header>
 
-<nav>
-<button class="active" onclick="show('inicio',this)">Inicio</button>
-<button onclick="show('venta',this)">🛒 Venta salón</button>
-<button onclick="show('pedidos',this)">🛎️ Pedidos <span id="pendBadge"></span></button>
-<button onclick="show('cierre',this)">🧾 Cierre</button>
-<button onclick="show('entrada',this)">🟢 Entrada</button>
-<button onclick="show('salida',this)">🔴 Salida</button>
-<button onclick="show('stock',this)">🧊 Cámara</button>
-<button onclick="show('clientes',this)">👥 Clientes</button>
-<button onclick="show('historial',this)">📋 Historial</button>
-<button onclick="show('equipo',this)" style="display:none">👤 Equipo</button>
-<button onclick="show('restaurantes',this)" style="display:none">🍽️ Restaurantes <span id="restBadge"></span></button>
-<button onclick="show('insumos',this)">🧂 Insumos</button>
-<button onclick="show('compras',this)" style="display:none">🧾 Compras <span id="cpBadge"></span></button>
-<button onclick="show('gastos',this)" style="display:none">💸 Gastos <span id="gsBadge"></span></button>
-<button onclick="show('costos',this)" style="display:none">💲 Costos</button>
-</nav>
+<nav id="nav1"></nav>
+<nav id="nav2" style="display:none"></nav>
+<span id="pendBadge" hidden></span>
 
 <main>
 <section id="inicio" class="view active">
   <h2>Resumen</h2>
   <div id="alarmaCobros"></div>
   <div id="alarmaPagos"></div>
+  <div class="tiles" id="menuTiles"></div>
   <div class="actions">
     <button class="action in" onclick="showById('entrada')">🟢 Registrar entrada<br><small>Fabricación / ingreso a cámara</small></button>
     <button class="action out" onclick="showById('salida')">🔴 Registrar salida<br><small>Pedido / salida hacia cliente</small></button>
@@ -477,19 +467,33 @@ function rebuildStock(){
   db.stock=stock;
 }
 
-function show(id,btn){
- document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));
- document.getElementById(id).classList.add("active");
- document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
- if(btn)btn.classList.add("active");
- renderAll();
+let vistaActual="inicio", navBadges={};
+const MENU=[
+ {k:"inicio",l:"🏠 Inicio",d:"Resumen y avisos",v:[["inicio","🏠 Inicio"]]},
+ {k:"caja",l:"💰 Caja",d:"Cierre del día y gastos",v:[["cierre","🧾 Cierre del día"],["gastos","💸 Gastos y boletas",1]]},
+ {k:"stock",l:"🧊 Stock",d:"Latas, insumos e historial",v:[["stock","🧊 Cámara"],["entrada","🟢 Entrada"],["salida","🔴 Salida"],["insumos","🧂 Insumos"],["historial","📋 Historial",1]]},
+ {k:"compras",l:"🧾 Compras",d:"Facturas de proveedores",v:[["compras","🧾 Facturas de proveedores",1]]},
+ {k:"clientes",l:"👥 Clientes",d:"Clientes y restaurantes",v:[["clientes","👥 Clientes"],["restaurantes","🍽️ Cobros y saldos",1]]},
+ {k:"costos",l:"💲 Costos",d:"Costos y recetas",v:[["costos","💲 Costos y recetas",1]]},
+ {k:"config",l:"⚙️ Configuración",d:"Usuarios del sistema",v:[["equipo","👤 Equipo",1]]},
+ {k:"ventas",l:"🛒 Ventas",d:"Venta de salón y pedidos",v:[["venta","🛒 Venta salón",0,"salon"],["pedidos","🛎️ Pedidos",0,"pedidos"]]}
+];
+function vistasDe(sec){const adm=currentRole==="admin";return sec.v.filter(x=>(!x[2]||adm)&&(!x[3]||MODULOS[x[3]]))}
+function renderNav(){
+ const n1=document.getElementById("nav1"), n2=document.getElementById("nav2"); if(!n1) return;
+ const secs=MENU.filter(m=>vistasDe(m).length), cur=secs.find(m=>m.v.some(x=>x[0]===vistaActual))||secs[0];
+ n1.innerHTML=secs.map(m=>`<button class="${cur&&m.k===cur.k?"active":""}" onclick="show('${vistasDe(m)[0][0]}')">${m.l}${navBadges[m.k]?" ("+navBadges[m.k]+")":""}</button>`).join("");
+ const sub=cur?vistasDe(cur):[]; n2.style.display=sub.length>1?"flex":"none";
+ n2.innerHTML=sub.map(x=>`<button class="${x[0]===vistaActual?"active":""}" onclick="show('${x[0]}')">${x[1]}</button>`).join("");
+ const t=document.getElementById("menuTiles");
+ if(t) t.innerHTML=secs.filter(m=>m.k!=="inicio").map(m=>`<button class="tile" type="button" onclick="show('${vistasDe(m)[0][0]}')"><span style="font-size:34px">${m.l.split(" ")[0]}</span><b>${m.l.replace(/^\S+\s/,"")}</b><small>${m.d}${navBadges[m.k]?` · <span style="color:#b52e2e"><b>${navBadges[m.k]} aviso${navBadges[m.k]>1?"s":""}</b></span>`:""}</small></button>`).join("");
 }
-function showById(id){
- document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
- document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));
- document.getElementById(id).classList.add("active");
- renderAll();
+function show(id){
+ vistaActual=id;
+ document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id===id));
+ renderNav(); renderAll(); window.scrollTo(0,0);
 }
+function showById(id){show(id)}
 function scanEntry(e){
  if(e.key!=="Enter")return;
  const p=codeToProduct(e.target.value); e.target.value="";
@@ -569,12 +573,7 @@ function applyRoleUI(){
   const admin = currentRole==="admin";
   document.getElementById("mode").textContent = currentUser ? (admin ? "👑 Familia" : "👷 Empleado") : "Sin sesión";
   document.getElementById("logoutBtn").style.display = currentUser ? "block" : "none";
-  document.querySelectorAll("nav button").forEach(btn=>{
-    const label=btn.textContent||"";
-    if(label.includes("Historial")||label.includes("Equipo")||label.includes("Restaurantes")||label.includes("Costos")||label.includes("Compras")||label.includes("Gastos")) btn.style.display=admin?"":"none";
-    if(label.includes("Pedidos")&&!MODULOS.pedidos) btn.style.display="none";
-    if(label.includes("Venta salón")&&!MODULOS.salon) btn.style.display="none";
-  });
+  renderNav();
   const pc=document.getElementById("pendCard"); if(pc&&!MODULOS.pedidos) pc.closest(".card").style.display="none";
   document.getElementById("loginOverlay").style.display=currentUser?"none":"flex";
 }
@@ -1074,8 +1073,8 @@ function renderAlarmas(){
  if(currentRole!=="admin"){el.innerHTML="";return}
  const urg=alarmasCobro().filter(a=>difDias(a.venc)<=3);
  const venc=urg.filter(a=>difDias(a.venc)<=0).length;
- if(bd) bd.textContent=venc?"("+venc+")":"";
- el.innerHTML=urg.length?`<div class="notice ${venc?"error":""}" style="display:block;font-size:16px"><b>⏰ Cobros a restaurantes</b>${urg.map(a=>`<div style="margin-top:6px">${esc(a.client)}: <b>${fmt(a.pend)}</b> · ${vtxt(a.venc)} (${fd(a.venc)})</div>`).join("")}<div style="margin-top:8px"><button class="btn secondary" style="margin:0" type="button" onclick="show('restaurantes',[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes('Restaurantes')))">Ir a Restaurantes</button></div></div>`:"";
+ navBadges.clientes=venc;
+ el.innerHTML=urg.length?`<div class="notice ${venc?"error":""}" style="display:block;font-size:16px"><b>⏰ Cobros a restaurantes</b>${urg.map(a=>`<div style="margin-top:6px">${esc(a.client)}: <b>${fmt(a.pend)}</b> · ${vtxt(a.venc)} (${fd(a.venc)})</div>`).join("")}<div style="margin-top:8px"><button class="btn secondary" style="margin:0" type="button" onclick="show('restaurantes')">Ir a Restaurantes</button></div></div>`:"";
 }
 function cobrarSaldo(i){
  const r=restList[i]; if(!r) return;
@@ -1361,8 +1360,7 @@ function renderPagos(){
  (db.exp||[]).filter(g=>g.status!=="Anulado"&&!g.pagado&&g.venc).forEach(g=>out.push({t:(RUB[g.rubro]||g.rubro)+(g.desc?" · "+g.desc:""),m:g.monto,venc:g.venc,k:"g"}));
  (db.purch||[]).filter(c=>c.status!=="Anulada"&&c.cond==="cuenta"&&!c.pagada&&c.venc).forEach(c=>out.push({t:"Factura de "+c.prov,m:c.total,venc:c.venc,k:"c"}));
  const urg=out.filter(a=>difDias(a.venc)<=3).sort((a,b)=>a.venc.localeCompare(b.venc)), venc=urg.filter(a=>difDias(a.venc)<=0).length;
- const bg=document.getElementById("gsBadge"), bc=document.getElementById("cpBadge");
- if(bg) bg.textContent=urg.filter(a=>a.k==="g").length?"("+urg.filter(a=>a.k==="g").length+")":""; if(bc) bc.textContent=urg.filter(a=>a.k==="c").length?"("+urg.filter(a=>a.k==="c").length+")":"";
+ navBadges.caja=urg.filter(a=>a.k==="g").length; navBadges.compras=urg.filter(a=>a.k==="c").length;
  el.innerHTML=urg.length?`<div class="notice ${venc?"error":""}" style="display:block;font-size:16px"><b>💸 Para pagar</b>${urg.map(a=>`<div style="margin-top:6px">${esc(a.t)}: <b>${fmt(a.m)}</b> · ${vtxt(a.venc)} (${fd(a.venc)})</div>`).join("")}</div>`:"";
 }
 function csvIVA(m){
@@ -1484,6 +1482,7 @@ function renderAll(){
  renderCierre();
  renderOrders();
  document.getElementById("roleNotice").innerHTML=roleProblem?`<div class="notice error">⚠ ${esc(roleProblem)}</div>`:"";
+ renderNav();
  renderCarts();
 }
 
