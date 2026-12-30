@@ -89,7 +89,17 @@ window.addEventListener("unhandledrejection",function(ev){
     <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Contraseña">
     <button id="loginBtn" class="btn" type="button">Ingresar</button>
     <div id="loginError" class="login-error"></div>
-    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 27 (Menú ordenado)</div>
+    <div id="loginStatus" style="margin-top:10px;color:#68737d;font-size:14px">Versión 28 (Altas y bajas)</div>
+  </div>
+</div>
+
+<div id="deniedOverlay" class="login-overlay" style="display:none;z-index:10000">
+  <div class="login-card" style="text-align:center">
+    <div style="font-size:54px">🚫</div>
+    <h2>Acceso no autorizado</h2>
+    <p id="deniedMsg" class="muted"></p>
+    <p id="deniedExtra" class="muted" style="font-size:13px;word-break:break-all"></p>
+    <button class="btn" type="button" onclick="cerrarDenegado()">Volver al ingreso</button>
   </div>
 </div>
 
@@ -247,7 +257,7 @@ window.addEventListener("unhandledrejection",function(ev){
 <button class="btn" type="button" onclick="createEmployee()">Crear usuario</button>
 </div>
 <br>
-<table><thead><tr><th>Usuario</th><th>Tipo</th></tr></thead><tbody id="userTable"></tbody></table>
+<table><thead><tr><th>Usuario</th><th>Tipo</th><th>Estado</th><th></th></tr></thead><tbody id="userTable"></tbody></table>
 </section>
 
 <section id="restaurantes" class="view">
@@ -592,27 +602,38 @@ async function loginFragola(){
 async function logoutFragola(){
   await signOut(auth);
 }
+// Si alguien no autorizado entra, se lo saca y se le muestra un aviso. Para llevarlo a otra página,
+// poné acá una dirección completa (por ejemplo "https://www.google.com"). Vacío = solo muestra el aviso.
+const REDIRECT_NO_AUTORIZADOS="";
+async function denegarAcceso(user,tipo){
+ const M={baja:"Tu usuario fue dado de baja. Si creés que es un error, hablá con la Familia.",sinalta:"Tu usuario todavía no está habilitado para usar este sistema. Pedile a la Familia que te dé de alta.",error:"No pudimos verificar tu acceso. Revisá la conexión y probá de nuevo."};
+ document.getElementById("deniedMsg").textContent=M[tipo]||M.error;
+ document.getElementById("deniedExtra").textContent=(user?.email?user.email:"")+(tipo==="sinalta"&&user?.uid?" · Código: "+user.uid:"");
+ document.getElementById("deniedOverlay").style.display="flex";
+ try{await signOut(auth)}catch(e){console.error(e)}
+ if(REDIRECT_NO_AUTORIZADOS&&tipo!=="error") setTimeout(()=>{location.href=REDIRECT_NO_AUTORIZADOS},4000);
+}
+function cerrarDenegado(){document.getElementById("deniedOverlay").style.display="none"}
 async function loadUserRole(user){
-  // Los roles se guardan en /users/{uid} como {role:"admin"} o {role:"empleado"}.
+  // Los roles se guardan en /users/{uid} como {role:"admin"} o {role:"empleado"}. Sin documento, o con baja:true, no se entra.
   roleProblem="";
   try{
     const snap=await getDoc(doc(firestore,"users",user.uid));
-    if(snap.exists()){
-      const raw=snap.data().role, r=String(raw||"").trim().toLowerCase();
-      currentRole=(r==="admin")?"admin":"empleado";
-      if(r!=="admin" && r!=="empleado") roleProblem="El campo role dice «"+(raw??"vacío")+"». Tiene que decir admin o empleado.";
-    }else{
-      currentRole="empleado";
-      roleProblem="No existe el documento de este usuario en la colección users. Su ID tiene que ser exactamente: "+user.uid;
-    }
+    if(!snap.exists()){await denegarAcceso(user,"sinalta");return false}
+    const d=snap.data();
+    if(d.baja===true){await denegarAcceso(user,"baja");return false}
+    const raw=d.role, r=String(raw||"").trim().toLowerCase();
+    currentRole=(r==="admin")?"admin":"empleado";
+    if(r!=="admin" && r!=="empleado") roleProblem="El campo role dice «"+(raw??"vacío")+"». Tiene que decir admin o empleado.";
   }catch(e){
     console.error(e);
-    currentRole="empleado";
-    roleProblem="No se pudo leer el tipo de usuario ("+(e.code||e.message)+"). Revisá las reglas de Firestore. UID: "+user.uid;
+    await denegarAcceso(user,"error");
+    return false;
   }
   currentUser=user;
   applyRoleUI();
   renderAll();
+  return true;
 }
 
 function addCode(kind,code){
@@ -1415,6 +1436,12 @@ async function voidMove(id){
   await updateDoc(doc(firestore,"moves",id),{voided:true,voidedBy:currentUser.email,voidedAt:serverTimestamp(),voidReason:reason.trim()});
  }catch(e){console.error(e);alert("No se pudo anular. Revisá tu rol y las reglas de Firestore.");}
 }
+async function bajaUsuario(uid,baja){
+ if(currentRole!=="admin"||uid===currentUser.uid) return;
+ const u=(db.users||[]).find(x=>x.id===uid); if(!u) return;
+ if(!confirm(baja?"¿Dar de baja a "+(u.email||uid)+"? Ya no va a poder entrar al sistema.":"¿Volver a habilitar a "+(u.email||uid)+"?")) return;
+ try{await updateDoc(doc(firestore,"users",uid),{baja,bajaBy:currentUser.email,bajaAt:serverTimestamp()})}catch(e){console.error(e);alert("No se pudo cambiar el estado. Revisá las reglas de Firestore.")}
+}
 async function createEmployee(){
  if(currentRole!=="admin"){alert("Solo la Familia puede crear usuarios.");return}
  const email=document.getElementById("newUserEmail").value.trim().toLowerCase();
@@ -1467,7 +1494,7 @@ function renderAll(){
    const n=Number(db.stock[key(f,sz)]||0), [cl,ic,tx]=nivel(n);
    return {cl,html:`<div class="product ${cl}"><div class="emoji">🍦</div><b>${esc(f)}</b><div>${sz} L</div><div class="stock">${n} latas</div><div class="estado">${ic} ${tx}</div></div>`};
  })).filter(x=>!soloPocos||x.cl==="rojo"||x.cl==="gris").map(x=>x.html).join("")||'<p class="muted">No hay productos acabándose ni sin stock. ¡Todo bien!</p>';
- document.getElementById("userTable").innerHTML=(db.users||[]).map(u=>`<tr><td>${esc(u.email||u.id)}</td><td>${u.role==="admin"?"👑 Familia":"👷 Empleado"}</td></tr>`).join("");
+ document.getElementById("userTable").innerHTML=(db.users||[]).map(u=>`<tr class="${u.baja?"void":""}"><td>${esc(u.email||u.id)}</td><td>${u.role==="admin"?"👑 Familia":"👷 Empleado"}</td><td>${u.baja?"🚫 De baja":"✔ Activo"}</td><td>${u.id===currentUser?.uid?"<small class=\"muted\">(vos)</small>":(u.baja?`<button class="btn secondary" style="margin:0;padding:6px 10px" type="button" onclick="bajaUsuario('${u.id}',false)">Reactivar</button>`:`<button class="btn danger" style="margin:0;padding:6px 10px" type="button" onclick="bajaUsuario('${u.id}',true)">Dar de baja</button>`)}</td></tr>`).join("");
  renderDest();
  const mh=(db.moves||[]).filter(m=>m.dest==="mostrador"&&!m.voided&&m.createdAt?.toDate&&new Intl.DateTimeFormat("en-CA",{timeZone:BA}).format(m.createdAt.toDate())===hoyBA()).reduce((a,m)=>a+Number(m.qty||0),0);
  document.getElementById("mostHoy").textContent=mh;
@@ -1516,6 +1543,7 @@ function startDataListeners(){
   }
 
   extraUnsubs.forEach(f=>f()); extraUnsubs=[];
+  extraUnsubs.push(onSnapshot(doc(firestore,"users",currentUser.uid),(sn)=>{if(!sn.exists()||sn.data().baja===true) denegarAcceso(currentUser,sn.exists()?"baja":"sinalta")},()=>{}));
   extraUnsubs.push(onSnapshot(collection(firestore,"orders"),(snap)=>{db.orders=snap.docs.map(d=>({id:d.id,...d.data()}));renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","precios"),(s)=>{cfgPrecios=s.exists()?s.data():null;const f=document.getElementById("setForm");if(f)f.innerHTML="";renderAll();},(e)=>console.error(e)));
   extraUnsubs.push(onSnapshot(doc(firestore,"config","gustos"),(s)=>{pausados=s.exists()?(s.data().pausados||[]):[];renderAll();},(e)=>console.error(e)));
@@ -1541,7 +1569,8 @@ function startDataListeners(){
 
 onAuthStateChanged(auth, async (user)=>{
   if(user){
-    await loadUserRole(user);
+    const ok=await loadUserRole(user);
+    if(!ok) return;
     startDataListeners();
     const op=document.getElementById("inOperator");
     if(op) op.value=user.email||"";
@@ -1579,6 +1608,8 @@ window.addClient = addClient;
 window.loginFragola = loginFragola;
 window.logoutFragola = logoutFragola;
 window.addManual = addManual;
+window.bajaUsuario = bajaUsuario;
+window.cerrarDenegado = cerrarDenegado;
 window.cambiarDia = cambiarDia;
 window.diaEdit = diaEdit;
 window.addLinea = addLinea;
